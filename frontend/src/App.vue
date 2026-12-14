@@ -1,0 +1,751 @@
+<script setup lang="ts">
+import { computed, ref, onMounted, defineAsyncComponent, watch } from "vue";
+import {
+  AudioLines,
+  House,
+  BookOpen,
+  BookOpenText,
+  Languages,
+  MessageSquareText,
+  Star,
+  NotebookPen,
+  CalendarDays,
+  ChartNoAxesColumn,
+  Settings2,
+  Moon,
+  Sun,
+  ChevronLeft,
+  ChevronRight,
+  ChevronDown,
+  Flame,
+  Clock3,
+  ArrowRight,
+  Check,
+  RefreshCw,
+  X,
+  Volume2,
+  Menu,
+  Headphones,
+  GraduationCap,
+  Sparkles,
+  CalendarCheck,
+} from "lucide-vue-next";
+import { api, useStudy, type Course, type Part } from "./store";
+import {
+  play,
+  playing,
+  stop,
+  notice,
+  voice,
+  rate,
+  resetClips,
+  warn,
+  voices,
+} from "./player";
+import Practice from "./Practice.vue";
+import Lesson from "./Lesson.vue";
+const Trend = defineAsyncComponent(() => import("./Trend.vue"));
+const s = useStudy();
+const nav = [
+  ["学习首页", House],
+  ["今日课程", BookOpen],
+  ["单词库", Languages],
+  ["语法库", BookOpenText],
+  ["句子库", MessageSquareText],
+  ["收藏夹", Star],
+  ["错词本", NotebookPen],
+  ["学习记录", CalendarDays],
+  ["数据统计", ChartNoAxesColumn],
+  ["设置", Settings2],
+] as const;
+const labels = { words: "单词学习", grammar: "语法学习", reading: "短文阅读" };
+const page = ref(0),
+  menu = ref(false),
+  dark = ref(localStorage.theme === "dark"),
+  busy = ref(false),
+  ready = ref(false),
+  preview = ref<Course>(),
+  topic = ref(""),
+  detail = ref(false),
+  origin = ref(0),
+  part = ref<Part>("words"),
+  idx = ref(0),
+  month = ref(""),
+  key = ref(""),
+  ttsKey = ref(""),
+  clear = ref(false),
+  ttsClear = ref(false);
+const speech = ref({ url: "", voice: "", model: "", configured: false });
+const form = ref({ ...s.settings });
+const course = computed(() => s.course || preview.value);
+const completed = (c: Course, k: Part) => Object.keys(c.state[k]).length;
+const size = (c: Course, k: Part) => (k === "reading" ? 1 : c[k].length);
+const pct = computed(() => {
+  const c = course.value;
+  if (!c) return 0;
+  return Math.round(
+    (100 *
+      (completed(c, "words") +
+        completed(c, "grammar") +
+        completed(c, "reading"))) /
+      (c.words.length + c.grammar.length + 1),
+  );
+});
+const totals = computed(() =>
+  s.days.reduce(
+    (a, d) => [
+      a[0] + d.words,
+      a[1] + d.mastered,
+      a[2] + d.grammar,
+      a[3] + d.seconds,
+    ],
+    [0, 0, 0, 0],
+  ),
+);
+function shift(d: string, n: number) {
+  return new Date(Date.parse(d) + 86400000 * n).toISOString().slice(0, 10);
+}
+const studied = computed(
+  () =>
+    new Set(
+      s.days
+        .filter((x) => x.words + x.grammar + x.reading + x.seconds > 0)
+        .map((x) => x.day),
+    ),
+);
+const streak = computed(() => {
+  let n = 0,
+    d = studied.value.has(s.today) ? s.today : shift(s.today, -1);
+  while (studied.value.has(d)) {
+    n++;
+    d = shift(d, -1);
+  }
+  return n;
+});
+const calendar = computed(() => {
+  if (!month.value) return [];
+  const first = month.value + "-01";
+  const start = (new Date(first).getUTCDay() + 6) % 7;
+  return Array.from({ length: 42 }, (_, i) => shift(first, i - start)).filter(
+    (d, i) => i < 35 || shift(first, 35 - start).startsWith(month.value),
+  );
+});
+function flip(n: number) {
+  const d = new Date(month.value + "-01");
+  d.setUTCMonth(d.getUTCMonth() + n);
+  month.value = d.toISOString().slice(0, 7);
+}
+async function run(f: () => Promise<void>) {
+  if (busy.value) return;
+  busy.value = true;
+  try {
+    await f();
+  } catch (e: any) {
+    warn(e.message || "请求失败，请检查服务");
+  } finally {
+    busy.value = false;
+  }
+}
+async function load() {
+  await s.load();
+  speech.value = await api("speech");
+  if (!speech.value.configured && voice.value === "remote")
+    voice.value = "auto";
+  form.value = { ...s.settings };
+  if (!s.days.length) preview.value = await api("starter");
+  month.value = s.today.slice(0, 7);
+  ready.value = true;
+}
+onMounted(() => run(load));
+watch(dark, (v) => (localStorage.theme = v ? "dark" : "light"));
+const isLibrary = computed(() => page.value >= 2 && page.value <= 6);
+function top() {
+  window.scrollTo(0, 0);
+}
+function go(n: number) {
+  menu.value = false;
+  stop();
+  run(async () => {
+    await flush();
+    await s.home();
+    if (n >= 2 && n <= 6) s.library = await api("library");
+    if (n === 9) {
+      form.value = { ...s.settings };
+      speech.value = await api("speech");
+      key.value = ttsKey.value = "";
+      clear.value = ttsClear.value = false;
+    }
+    page.value = n;
+    detail.value = false;
+    top();
+  });
+}
+function historyDay(day: string) {
+  if (!s.days.some((x) => x.day === day)) return warn("这一天没有保存的课程");
+  run(async () => {
+    await flush();
+    s.course = await api("lessons/" + day);
+    page.value = 1;
+    detail.value = false;
+    top();
+  });
+}
+async function enroll(c: Course): Promise<Course> {
+  if (c.id) return c;
+  const l = await api("starter", {});
+  s.course = l;
+  preview.value = undefined;
+  return l;
+}
+function open(c: Course, k: Part, i = 0) {
+  stop();
+  run(async () => {
+    s.course = await enroll(c);
+    part.value = k;
+    idx.value = i;
+    origin.value = page.value;
+    detail.value = true;
+    top();
+  });
+}
+function begin(c: Course, k?: Part) {
+  for (const p of Object.keys(labels) as Part[]) {
+    if (k && k !== p) continue;
+    for (let i = 0; i < size(c, p); i++)
+      if (!c.state[p][i]) return open(c, p, i);
+  }
+  open(c, k || "words");
+}
+function mark(c: Course, i: number) {
+  run(async () => {
+    s.course = await enroll(c);
+    await s.action("favorite", i);
+    if (isLibrary.value) s.library = await api("library");
+  });
+}
+function record(kind: string, i: number, rating: number, answers: number[]) {
+  run(async () => {
+    await s.action(kind, i, rating, answers);
+    if (kind === "favorite" || kind === "mistake") return;
+    if (kind !== "reading" && i + 1 < size(s.course!, part.value)) {
+      idx.value++;
+      top();
+      return;
+    }
+    await flush();
+    detail.value = false;
+    page.value = 1;
+    top();
+    warn("已保存学习进度");
+  });
+}
+function generate(module = "all") {
+  if (!s.settings.configured) return go(9);
+  if (
+    module !== "all" &&
+    !confirm(
+      "更新后会重置该模块当前进度。旧内容和作答仍保存在数据库中。继续吗？",
+    )
+  )
+    return;
+  run(async () => {
+    s.course = await api("generate", {
+      module,
+      topic: topic.value,
+      version: s.current?.version || 0,
+    });
+    preview.value = undefined;
+    await s.home();
+    page.value = 1;
+    warn("课程已保存");
+  });
+}
+function save() {
+  run(async () => {
+    s.settings = await api(
+      "settings",
+      { ...form.value, key: key.value, clear: clear.value },
+      "PUT",
+    );
+    key.value = "";
+    clear.value = false;
+    speech.value = await api(
+      "speech",
+      { ...speech.value, key: ttsKey.value, clear: ttsClear.value },
+      "PUT",
+    );
+    ttsKey.value = "";
+    ttsClear.value = false;
+    resetClips();
+    if (!speech.value.configured && voice.value === "remote")
+      voice.value = "auto";
+    localStorage.voice = voice.value;
+    localStorage.speed = rate.value;
+    warn("设置已保存");
+  });
+}
+let seconds = 0,
+  last = Date.now();
+async function flush() {
+  if (!s.course || !seconds) return;
+  const l = s.course,
+    t = seconds;
+  seconds = 0;
+  try {
+    await api("lessons/" + l.day + "/actions", {
+      kind: "time",
+      version: l.version,
+      seconds: t,
+    });
+    l.seconds += t;
+  } catch {
+    warn("学习时长同步失败");
+  }
+}
+for (const name of ["pointerdown", "keydown", "scroll"])
+  window.addEventListener(name, () => (last = Date.now()));
+setInterval(() => {
+  if (
+    !document.hidden &&
+    s.course &&
+    (detail.value || playing.value) &&
+    (playing.value || Date.now() - last < 90000)
+  ) {
+    seconds++;
+    if (seconds >= 15) void flush();
+  }
+}, 1000);
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) void flush();
+});
+window.addEventListener("pagehide", () => void flush());
+const initial = computed<Part>(() =>
+  page.value === 3 ? "grammar" : page.value === 4 ? "reading" : "words",
+);
+const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟");
+</script>
+<template>
+  <div class="app" :class="{ dark }">
+    <div v-if="menu" class="backdrop" @click="menu = false"></div>
+    <aside :class="{ shown: menu }">
+      <div class="brand">
+        <i><AudioLines /></i>Haru
+      </div>
+      <nav>
+        <template v-for="([name, icon], n) in nav">
+          <div v-if="n === 2 || n === 7" class="groupname">
+            {{ n === 2 ? "学习资料" : "学习管理" }}
+          </div>
+          <button @click="go(n)" :class="{ active: page === n }">
+            <component :is="icon" />{{ name }}
+          </button>
+        </template>
+      </nav>
+      <div class="status">
+        <span :class="{ online: s.settings.configured }"></span>AI
+        {{ s.settings.configured ? "已配置" : "未配置"
+        }}<button title="服务设置" @click="go(9)"><Settings2 /></button>
+      </div>
+    </aside>
+    <main>
+      <header>
+        <button class="hamb" @click="menu = true"><Menu /></button>
+        <h1>
+          {{
+            detail
+              ? labels[part]
+              : page === 1 && s.course && s.course.day !== s.today
+                ? "历史课程"
+                : nav[page][0]
+          }}
+        </h1>
+        <div class="headright">
+          <button class="lang" @click="go(9)">
+            <span class="flag">☯</span>韩语<ChevronDown />
+          </button>
+          <button :title="dark ? '浅色模式' : '深色模式'" @click="dark = !dark">
+            <Sun v-if="dark" /><Moon v-else />
+          </button>
+          <span class="avatar">H</span>
+        </div>
+      </header>
+      <div class="wrap" v-if="ready">
+        <Lesson
+          v-if="detail && s.course"
+          :c="s.course"
+          :part="part"
+          :i="idx"
+          :busy="busy"
+          @back="go(origin)"
+          @move="
+            (n) => {
+              idx = n;
+              top();
+            }
+          "
+          @record="record"
+        />
+        <div v-else-if="page === 0" class="homegrid">
+          <div class="intro">
+            <div>
+              <h1>안녕하세요! <span>今天也一起学韩语吧</span></h1>
+              <p>
+                <CalendarDays />{{
+                  s.today.replace("-", " 年 ").replace("-", " 月 ")
+                }}
+                日　星期{{ "日一二三四五六"[new Date(s.today).getUTCDay()] }}
+              </p>
+            </div>
+            <button class="primary big" @click="course ? begin(course) : go(1)">
+              {{
+                course?.id
+                  ? pct === 100
+                    ? "复习今日课程"
+                    : "继续今日学习"
+                  : "开始今日学习"
+              }}<ArrowRight />
+            </button>
+          </div>
+          <Practice
+            v-if="course"
+            :courses="[course]"
+            initial="words"
+            home
+            mode=""
+            :remote="speech.configured"
+            @open="open"
+            @mark="mark"
+          />
+          <section v-else class="panel">
+            <h2>今日课程</h2>
+            <p class="empty">今天还没有课程。</p>
+            <button class="primary" @click="go(1)">选择主题并生成</button>
+          </section>
+          <div class="rail">
+            <section class="panel daily">
+              <div class="between">
+                <h2>今日进度</h2>
+                <span class="tag"
+                  >Day
+                  {{
+                    String(
+                      studied.size + (studied.has(s.today) ? 0 : 1),
+                    ).padStart(2, "0")
+                  }}</span
+                >
+              </div>
+              <div class="between topic">
+                <span>{{ course?.topic || "等待生成课程" }}</span
+                ><button @click="go(1)">
+                  {{ course?.source || "今日课程" }} <ChevronRight />
+                </button>
+              </div>
+              <div class="progress"><i :style="{ width: pct + '%' }"></i></div>
+              <div class="between muted">
+                <span>已完成 {{ pct }}%</span
+                ><span
+                  >{{ time(course?.seconds || 0) }} /
+                  {{ s.settings.minutes }} 分钟</span
+                >
+              </div>
+              <button
+                class="task"
+                v-for="(name, k) in labels"
+                @click="course ? begin(course, k) : go(1)"
+              >
+                <i :class="k"
+                  ><Languages v-if="k === 'words'" /><BookOpenText
+                    v-else-if="k === 'grammar'" /><BookOpen v-else /></i
+                >{{ name
+                }}<span
+                  >{{ course ? completed(course, k) : 0 }} /
+                  {{
+                    course
+                      ? size(course, k)
+                      : k === "reading"
+                        ? 1
+                        : s.settings[k]
+                  }}</span
+                ><ChevronRight />
+              </button>
+            </section>
+            <section class="panel stats">
+              <h2>学习概览</h2>
+              <div class="statgrid">
+                <div
+                  v-for="[name, v, icon, color] in [
+                    ['连续学习', streak + ' 天', Flame, 'orange'],
+                    ['累计时长', time(totals[3]), Clock3, 'blue'],
+                    ['已学单词', totals[0] + ' 个', Languages, 'purple'],
+                    ['已学语法', totals[2] + ' 个', BookOpenText, 'green'],
+                  ] as const"
+                >
+                  <p><component :class="color" :is="icon" />{{ name }}</p>
+                  <b>{{ v }}</b>
+                </div>
+              </div>
+            </section>
+            <button class="panel link" @click="go(7)">
+              <CalendarCheck class="blue" />学习日历与记录<ChevronRight />
+            </button>
+          </div>
+        </div>
+        <Practice
+          v-else-if="isLibrary"
+          :key="page"
+          :courses="s.library.length ? s.library : preview ? [preview] : []"
+          :initial="initial"
+          :home="false"
+          :mode="nav[page][0]"
+          :remote="speech.configured"
+          @open="open"
+          @mark="mark"
+        />
+        <template v-else-if="page === 1">
+          <section class="panel stack" v-if="!s.course">
+            <h2><Sparkles class="blue" />生成今日课程</h2>
+            <p>
+              {{
+                s.settings.configured
+                  ? "选择生活主题，或留空让 AI 根据学习记录安排。"
+                  : "AI 未配置。保存模型和密钥后即可生成个性化课程。"
+              }}
+            </p>
+            <input
+              v-model="topic"
+              placeholder="例如：在餐厅点餐"
+              maxlength="80"
+            />
+            <button class="primary" :disabled="busy" @click="generate()">
+              {{ s.settings.configured ? "生成并保存" : "配置 AI" }}
+            </button>
+          </section>
+          <section class="panel stack" v-if="course">
+            <div class="between">
+              <h1>{{ course.topic }}</h1>
+              <span class="tag">{{ course.source }}</span>
+            </div>
+            <p class="muted">
+              {{ course.day }} ·
+              {{
+                course.id
+                  ? "课程 #" + course.id
+                  : "开始学习或收藏后将保存为今日课程"
+              }}
+              · {{ time(course.seconds) }}
+            </p>
+            <div class="taskrow" v-for="(name, k) in labels">
+              <button @click="begin(course, k)">
+                {{ name }}　{{ completed(course, k) }} / {{ size(course, k) }}
+                <ChevronRight /></button
+              ><button class="quiet" v-if="s.current" @click="generate(k)">
+                <RefreshCw />重新生成
+              </button>
+            </div>
+            <button class="primary" @click="begin(course)">
+              开始学习<ArrowRight />
+            </button>
+          </section>
+        </template>
+        <template v-else-if="page === 7">
+          <section class="panel stack calendar">
+            <div class="between">
+              <button @click="flip(-1)"><ChevronLeft /></button>
+              <h2>{{ month.replace("-", " 年 ") }} 月</h2>
+              <button @click="flip(1)"><ChevronRight /></button>
+            </div>
+            <div class="cal">
+              <span v-for="d in '一二三四五六日'">{{ d }}</span
+              ><button
+                v-for="d in calendar"
+                :class="{
+                  muted: !d.startsWith(month),
+                  today: d === s.today,
+                  learned: studied.has(d),
+                  saved: s.days.some((x) => x.day === d),
+                }"
+                @click="historyDay(d)"
+              >
+                {{ Number(d.slice(-2)) }}
+              </button>
+            </div>
+            <p class="muted">圆点表示有课程，蓝色底表示有学习记录。</p>
+          </section>
+          <section class="panel stack">
+            <h2>课程时间线</h2>
+            <p v-if="!s.days.length">暂无历史课程</p>
+            <button
+              class="between"
+              v-for="d in [...s.days].reverse()"
+              @click="historyDay(d.day)"
+            >
+              {{ d.day }}　{{ d.topic }}
+              <span
+                >{{ d.words + d.grammar + d.reading }} / {{ d.total }}　{{
+                  time(d.seconds)
+                }}</span
+              >
+            </button>
+          </section>
+        </template>
+        <template v-else-if="page === 8">
+          <section class="panel stack">
+            <h2>学习统计</h2>
+            <p>
+              学习 {{ studied.size }} 天 · 连续 {{ streak }} 天 · 共
+              {{ time(totals[3]) }}
+            </p>
+            <p>
+              已学 {{ totals[0] }} 个单词，其中 {{ totals[1] }} 个自评熟练 ·
+              {{ totals[2] }} 个语法
+            </p>
+            <p>
+              听音选义 · 答对 {{ s.days.reduce((t, d) => t + d.correct, 0) }} /
+              {{ s.days.reduce((t, d) => t + d.attempts, 0) }} 题
+            </p>
+          </section>
+          <Trend />
+        </template>
+        <form v-else-if="page === 9" @submit.prevent="save">
+          <section class="panel stack">
+            <h2><Headphones />语音设置</h2>
+            <div class="fields">
+              <label
+                >发音人<select v-model="voice">
+                  <option value="auto">韩语女声 · 入门课</option>
+                  <option value="male">韩语男声 · 入门课</option>
+                  <option v-for="v in voices" :value="v.voiceURI">
+                    {{ v.name }}
+                  </option>
+                  <option value="remote">自定义 TTS</option>
+                </select></label
+              >
+              <label
+                >语速<select v-model="rate">
+                  <option v-for="n in [0.5, 0.75, 1, 1.25, 1.5]" :value="n">
+                    {{ n }}×
+                  </option>
+                </select></label
+              >
+            </div>
+            <p class="muted">
+              入门课自带韩语音频。其他课程默认使用浏览器韩语语音，当前检测到
+              {{ voices.length }} 个韩语声音。STT 未配置。
+            </p>
+            <button type="button" class="soft" @click="play(['안녕하세요.'])">
+              <Volume2 />试听
+            </button>
+            <details>
+              <summary>
+                独立 TTS 服务 · {{ speech.configured ? "已配置" : "未配置" }}
+              </summary>
+              <div class="fields">
+                <label
+                  >Base URL<input
+                    type="url"
+                    required
+                    v-model="speech.url" /></label
+                ><label
+                  >API Key<input
+                    type="password"
+                    autocomplete="new-password"
+                    v-model="ttsKey"
+                    placeholder="留空保留原密钥" /></label
+                ><label>语音模型<input required v-model="speech.model" /></label
+                ><label
+                  >发音人 ID<input required v-model="speech.voice"
+                /></label>
+              </div>
+              <label
+                ><input type="checkbox" v-model="ttsClear" /> 清除 TTS
+                密钥</label
+              >
+            </details>
+          </section>
+          <section class="panel stack">
+            <h2>学习计划 · 韩语</h2>
+            <div class="fields">
+              <label
+                >每日单词<input
+                  type="number"
+                  required
+                  min="1"
+                  max="40"
+                  v-model.number="form.words" /></label
+              ><label
+                >每日语法<input
+                  type="number"
+                  required
+                  min="1"
+                  max="5"
+                  v-model.number="form.grammar" /></label
+              ><label
+                >目标时长（分钟）<input
+                  type="number"
+                  required
+                  min="5"
+                  max="180"
+                  v-model.number="form.minutes" /></label
+              ><label
+                >难度<select v-model="form.level">
+                  <option>初级</option>
+                  <option>中级</option>
+                  <option>高级</option>
+                </select></label
+              >
+            </div>
+            <label>学习目标<input required v-model="form.goal" /></label>
+          </section>
+          <section class="panel stack">
+            <h2>
+              AI 课程服务 · {{ s.settings.configured ? "已配置" : "未配置" }}
+            </h2>
+            <label
+              >Base URL<input type="url" required v-model="form.url"
+            /></label>
+            <div class="fields">
+              <label
+                >API Key<input
+                  type="password"
+                  autocomplete="new-password"
+                  v-model="key"
+                  placeholder="留空保留原密钥" /></label
+              ><label>模型名称<input required v-model="form.model" /></label>
+            </div>
+            <label
+              ><input type="checkbox" v-model="clear" /> 清除 AI 密钥</label
+            >
+            <p class="muted">
+              仅填写可信服务地址。修改服务地址后需重新输入对应密钥。保存后到「今日课程」生成课程。
+            </p>
+          </section>
+          <button class="primary big" :disabled="busy">保存设置</button>
+        </form>
+      </div>
+      <div class="empty" v-else>
+        <button v-if="!busy" @click="run(load)">重新连接</button>
+      </div>
+    </main>
+    <footer>
+      <button
+        v-for="n in [0, 2, 3, 4, 9]"
+        @click="n === 9 ? (menu = true) : go(n)"
+        :class="{ blue: page === n }"
+      >
+        <component :is="n === 9 ? Menu : nav[n][1]" />{{
+          n === 9 ? "更多" : n === 0 ? "首页" : nav[n][0].slice(0, 2)
+        }}
+      </button>
+    </footer>
+    <div class="toast" v-if="notice || busy">
+      {{ notice || "正在处理，请稍候…" }}
+    </div>
+    <button
+      v-if="playing && (detail || page === 9)"
+      class="stop primary"
+      @click="stop()"
+    >
+      <X />停止播放
+    </button>
+  </div>
+</template>

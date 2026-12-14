@@ -1,0 +1,13 @@
+services:
+  haru:
+    build: .
+    ports:
+      - "127.0.0.1:8030:8030"
+    volumes:
+      - ./data:/app/data
+    environment:
+      STUDY_TZ: ${STUDY_TZ:-Asia/Shanghai}
+      AI_BASE_URL: ${AI_BASE_URL:-https://api.openai.com/v1}
+      AI_MODEL: ${AI_MODEL:-gpt-4o-mini}
+      AI_API_KEY: ${AI_API_KEY:-}
+    restart: unless-stopped

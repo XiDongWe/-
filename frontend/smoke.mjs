@@ -1,0 +1,79 @@
+import { chromium } from "playwright";
+import assert from "node:assert/strict";
+const browser = await chromium.launch({ channel: "msedge", headless: true });
+try {
+  const p = await browser.newPage({ viewport: { width: 1366, height: 920 } });
+  p.setDefaultTimeout(6500);
+  p.on("pageerror", (err) => console.error(err));
+  p.on("response", (r) => {
+    if (r.status() >= 400) console.error(r.status(), r.url());
+  });
+  await p.goto("http://127.0.0.1:18031");
+  const btn = (text) =>
+    p.getByRole("button", { name: text, exact: true }).first();
+  const snap = (name) => p.screenshot({ path: "../.temp/" + name + ".png" });
+  await p.locator(".player").waitFor();
+  await snap("desktop");
+  for (const width of [320, 390, 768, 1024]) {
+    await p.setViewportSize({ width, height: 844 });
+    assert.equal(
+      await p.evaluate(() => document.documentElement.scrollWidth),
+      width,
+    );
+    if (width === 390) await snap("mobile");
+  }
+  await p.setViewportSize({ width: 1280, height: 880 });
+  await p.evaluate(() => {
+    window.heard = 0;
+    document.addEventListener("playing", () => window.heard++, true);
+    const orig = HTMLAudioElement.prototype.play;
+    HTMLAudioElement.prototype.play = function () {
+      this.onplaying = () => window.heard++;
+      return orig.call(this);
+    };
+  });
+  await p.locator(".entry input").nth(0).check();
+  await p.locator(".entry input").nth(2).check();
+  await p.getByLabel("发音人").selectOption("male");
+  await btn("播放所选").click();
+  await p.waitForFunction(() => window.heard >= 2);
+  console.log("Audio played");
+  await p.locator(".tabs button").nth(1).click();
+  await btn("听音选义").click();
+  await p.locator(".option").first().click();
+  await btn("下一题").click();
+  await p.locator(".option").first().click();
+  await btn("查看结果").click();
+  await btn("保存成绩").click();
+  await p.getByText("已保存到学习统计。").waitFor();
+  await btn("关闭").click();
+  await p.locator(".tabs button").nth(2).click();
+  assert.equal(await p.locator(".entry").count(), 31);
+  await p.locator(".tabs button").nth(0).click();
+  await p.locator(".entrytext").first().click();
+  await btn("熟练").click();
+  await p.locator(".centerword").getByText("친구").waitFor();
+  await btn("返回").click();
+  await p.locator(".task").nth(1).click();
+  await p.locator(".option").nth(1).click();
+  await btn("认识").click();
+  await p.locator("h1").filter({ hasText: "要不要" }).waitFor();
+  await btn("返回").click();
+  await p.locator(".task").nth(2).click();
+  await btn("逐句解析").click();
+  await p.locator(".option").nth(1).click();
+  await p.locator(".option").nth(3).click();
+  await btn("提交并完成阅读").click();
+  await p.locator(".taskrow").first().waitFor();
+  await p.reload();
+  await p.getByText("已完成 13%").waitFor();
+  await btn("学习记录").click();
+  await p.locator(".cal .saved").first().click();
+  await p.locator(".taskrow").first().waitFor();
+  await btn("设置").click();
+  await btn("保存设置").click();
+  await p.getByText("设置已保存").waitFor();
+  console.log("Browser OK");
+} finally {
+  await browser.close();
+}

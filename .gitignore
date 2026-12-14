@@ -1,0 +1,16 @@
+.venv/
+__pycache__/
+.pytest_cache/
+*.pyc
+.env
+data/
+node_modules/
+dist/
+*.db*
+*.sqlite*
+*.log
+.temp/
+Haru.zip
+.env.*
+!.env.example
+.ruff_cache/

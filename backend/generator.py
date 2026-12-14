@@ -1,0 +1,104 @@
+import json
+import httpx
+from fastapi import HTTPException
+from pydantic import TypeAdapter
+from .models import Word, Grammar, Reading, Course
+
+SCHEMAS = {
+    "all": Course,
+    "words": list[Word],
+    "grammar": list[Grammar],
+    "reading": Reading,
+}
+STAGES = [
+    "声音与文字联系。家庭人物、时间日期、日常生活、饮食购物、学校学习、交通、兴趣、情绪",
+    "连续表达与阅读速度。社交、旅行、职业、经历、计划、个人观点",
+    "实际交流。职场、面试、新闻、技术、观点、自由交流",
+]
+
+
+def generate(settings, key, request, old, history):
+    if not key:
+        raise HTTPException(409, "AI 未配置，请先在设置中保存 API Key。")
+    module = request.module
+    schema = TypeAdapter(SCHEMAS[module])
+    avoid = {w["ko"] for c in history for w in c["words"]}
+    scores = [score for c in history for score in c.get("scores", [])]
+    recent = scores[-10:]
+    avg = sum(recent) / len(recent) if recent else None
+    adjust = (
+        "保持难度"
+        if avg is None
+        else "增加句长和表达难度"
+        if avg >= 85
+        else "简化句子，复习薄弱点"
+        if avg < 60
+        else "巩固当前水平"
+    )
+    context = {
+        "配置": settings.model_dump(exclude={"url", "model"}),
+        "课次": len(history) + 1,
+        "阶段": STAGES[min(len(history) // 30, 2)],
+        "主题": old["topic"]
+        if old
+        else request.topic.strip() or "根据阶段选一个新的生活主题",
+        "已用主题": [c["topic"] for c in history],
+        "禁止重复的词": sorted(avoid),
+        "历史语法": [g["name"] for c in history for g in c["grammar"]],
+        "薄弱点": [x for c in history for x in c.get("weak", [])][-60:],
+        "近期成绩": recent,
+        "调整": adjust,
+        "关联内容": {k: v for k, v in old.items() if k != module} if old else {},
+        "生成模块": module,
+        "JSON Schema": schema.json_schema(),
+    }
+    messages = [
+        {
+            "role": "system",
+            "content": """你是韩语教师。按配置的 words 和 grammar 数量精确生成。韩国标准语，尊重朝鲜语习惯，无中文谐音。日常高频词，搭配附译文，中文解释，自然韩语例句。原创短文尽量使用课程的词和语法，逐句分析结构、常用表达、意群，并为每个表面词形提供中文 glossary。answer 为从零开始的选项索引。只返回符合 schema 的 JSON，数组也可包在同名模块字段中。""",
+        },
+        {"role": "user", "content": json.dumps(context, ensure_ascii=False)},
+    ]
+    error = "课程格式或数量不符合要求"
+    for attempt in range(2):
+        try:
+            response = httpx.post(
+                settings.url + "/chat/completions",
+                headers={"Authorization": "Bearer " + key},
+                json={"model": settings.model, "messages": messages},
+                timeout=150,
+            )
+            if response.status_code in (400, 401, 403, 404):
+                raise HTTPException(
+                    502, f"服务返回 {response.status_code}，请检查地址、模型和密钥。"
+                )
+            response.raise_for_status()
+            raw = response.json()["choices"][0]["message"]["content"]
+            if not isinstance(raw, str) or key in raw:
+                raise ValueError()
+            data = json.loads(raw.strip().removeprefix("```json").removesuffix("```"))
+            if module != "all" and isinstance(data, dict) and module in data:
+                data = data[module]
+            parsed = schema.dump_python(schema.validate_python(data))
+            course = Course.model_validate(
+                parsed if module == "all" else {**old, module: parsed}
+            )
+            if module in ("all", "words") and (
+                len(course.words) != settings.words
+                or any(w.ko in avoid for w in course.words)
+            ):
+                raise ValueError()
+            if module in ("all", "grammar") and len(course.grammar) != settings.grammar:
+                raise ValueError()
+            return course.model_dump()
+        except (httpx.HTTPError, httpx.InvalidURL):
+            error = "无法连接模型服务或请求超时"
+        except (ValueError, KeyError, IndexError, TypeError):
+            error = "模型返回的课程不完整、词汇重复或数量有误"
+            messages.append(
+                {
+                    "role": "user",
+                    "content": error + "，请严格按 schema 和数量重新生成。",
+                }
+            )
+    raise HTTPException(502, error + "，已重试一次。")
