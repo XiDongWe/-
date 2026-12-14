@@ -442,6 +442,37 @@ header h1 {
   padding-right: 12px;
   line-height: 1.1;
 }
+.phonetic-link {
+  color: white;
+  background: #ffffff20;
+  border: 1px solid #ffffff52;
+  border-radius: 8px;
+  padding: 3px 8px;
+  gap: 4px;
+  white-space: nowrap;
+}
+.phonetic-link:hover {
+  color: white;
+  background: #ffffff38;
+}
+.phonetic-link svg {
+  width: 14px;
+  height: 14px;
+}
+.position {
+  flex-wrap: wrap;
+}
+body:has(.phonics[open]) {
+  overflow: hidden;
+}
+@media (max-width: 420px) {
+  .position .phonetic-link {
+    padding: 3px 6px;
+  }
+  .phonetic-link svg {
+    display: none;
+  }
+}
 .now strong {
   font-size: 42px;
   letter-spacing: -0.5px;

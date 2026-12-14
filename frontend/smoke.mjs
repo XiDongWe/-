@@ -14,6 +14,30 @@ try {
   const snap = (name) => p.screenshot({ path: "../.temp/" + name + ".png" });
   await p.locator(".player").waitFor();
   await snap("desktop");
+  await btn("拼读图").click();
+  const popup = p.getByRole("dialog");
+  await popup.getByText("[약쏙]", { exact: true }).waitFor();
+  assert.equal(await popup.locator(".split-row:not(.captions)").count(), 2);
+  await snap("split");
+  await btn("发音表").click();
+  for (const count of [19, 21, 7]) {
+    await popup
+      .locator(".groups button")
+      .nth([19, 21, 7].indexOf(count))
+      .click();
+    assert.equal(await popup.locator(".tiles button").count(), count);
+  }
+  await p.keyboard.press("Escape");
+  await btn("韩语发音表").click();
+  await btn("拆字拼读").click();
+  await popup.locator("input").fill("한글 힣 값");
+  assert.deepEqual(await popup.locator(".part2").allTextContents(), [
+    "ㄴ",
+    "ㄹ",
+    "ㅎ",
+    "ㅄ",
+  ]);
+  await p.keyboard.press("Escape");
   const motion = () =>
     p
       .locator(".atmosphere")
@@ -37,6 +61,17 @@ try {
       width,
     );
     if (width === 390) await snap("mobile");
+    if (width <= 390) {
+      await btn("拼读图").click();
+      await btn("发音表").click();
+      await btn("元音 21").click();
+      assert.ok(await popup.evaluate((el) => el.scrollWidth <= el.clientWidth));
+      if (width === 390) {
+        await p.waitForTimeout(200);
+        await snap("chart");
+      }
+      await p.keyboard.press("Escape");
+    }
     if (width <= 390) {
       for (const tab of [1, 2, 0]) {
         await p.locator(".tabs button").nth(tab).click();
@@ -63,6 +98,17 @@ try {
       return orig.call(this);
     };
   });
+  await btn("拼读图").click();
+  await btn("发音表").click();
+  await popup.locator(".tiles button").first().click();
+  await p.waitForFunction(() => window.heard > 0);
+  await btn("听音拼字").click();
+  await btn("给我提示").click();
+  for (const letter of "ㅇㅑㄱㅅㅗㄱ")
+    await popup.getByRole("button", { name: letter, exact: true }).click();
+  await popup.getByText("拼对了！약속").waitFor();
+  await p.keyboard.press("Escape");
+  await p.evaluate(() => (window.heard = 0));
   await p.locator(".entry input").nth(0).check();
   await p.locator(".entry input").nth(2).check();
   await p.getByLabel("发音人").selectOption("male");

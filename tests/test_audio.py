@@ -9,6 +9,8 @@ def test_clips(client):
     texts.extend(e["ko"] for g in c["grammar"] for e in g["examples"])
     texts.extend(e["ko"] for e in c["reading"]["lines"])
     texts.append("안녕하세요.")
+    texts.extend("가까나다따라마바빠사싸아자짜차카타파하아애야얘어에여예오와왜외요우워웨위유으의이국산옷달밤밥강")
+    texts.extend(ch for w in c["words"] for ch in w["ko"] if "가" <= ch <= "힣")
     for t in texts:
         for male in (True, False):
             r = client.post("/api/sound", json={"text": t, "male": male})

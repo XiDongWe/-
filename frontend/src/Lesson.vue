@@ -10,6 +10,7 @@ import {
 } from "lucide-vue-next";
 import { type Course, type Part } from "./store";
 import { play, playing, stop, warn } from "./player";
+import { openGuide } from "./hangul";
 const p = defineProps<{ c: Course; part: Part; i: number; busy: boolean }>();
 const emit = defineEmits<{
   back: [];
@@ -74,6 +75,7 @@ function lookup(t: string, d: Record<string, string>) {
       </h2>
       <p>{{ w.note }}</p>
       <div class="flex flex-wrap gap-3">
+        <button class="soft" @click="openGuide(w.ko, w.zh)">拼读图</button>
         <button class="soft" @click="emit('record', 'favorite', i, 0, [])">
           <Star :class="{ gold: c.state.favorite[i]?.on }" />{{
             c.state.favorite[i]?.on ? "已收藏" : "收藏"

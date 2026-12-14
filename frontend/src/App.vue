@@ -44,6 +44,8 @@ import {
 } from "./player";
 import Practice from "./Practice.vue";
 import Lesson from "./Lesson.vue";
+import { guide, openGuide } from "./hangul";
+import Pronunciation from "./Pronunciation.vue";
 const Trend = defineAsyncComponent(() => import("./Trend.vue"));
 const s = useStudy();
 const nav = [
@@ -326,6 +328,7 @@ const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟
 </script>
 <template>
   <div class="app" :class="{ dark }">
+    <Pronunciation v-if="guide" />
     <div v-if="menu" class="backdrop" @click="menu = false"></div>
     <aside :class="{ shown: menu }">
       <div class="brand">
@@ -338,6 +341,15 @@ const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟
           </div>
           <button @click="go(n)" :class="{ active: page === n }">
             <component :is="icon" />{{ name }}
+          </button>
+          <button
+            v-if="n === 4"
+            @click="
+              menu = false;
+              openGuide('', '', true);
+            "
+          >
+            <GraduationCap />韩语发音表
           </button>
         </template>
       </nav>

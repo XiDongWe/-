@@ -20,6 +20,7 @@ import {
   BookOpen,
 } from "lucide-vue-next";
 import { api, useStudy, type Course, type Part } from "./store";
+import { guide, openGuide } from "./hangul";
 import {
   voice,
   voices,
@@ -134,6 +135,7 @@ watch(tab, () => {
   withExample.value = false;
 });
 watch(playing, (t) => {
+  if (guide.value) return;
   const i = rows.value.findIndex((x) => x.text === t || x.extra === t);
   if (t && i >= 0) {
     index.value = i;
@@ -273,6 +275,13 @@ function startTest() {
               {{ rows.length }}</span
             >
             {{ current.meta }}
+            <button
+              v-if="tab === 'words'"
+              class="phonetic-link"
+              @click="openGuide(current.title, current.sub)"
+            >
+              <BookOpen />拼读图
+            </button>
           </div>
           <strong lang="ko" :class="{ phrase: current.title.length > 7 }">{{
             current.title

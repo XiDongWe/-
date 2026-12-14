@@ -1,4 +1,4 @@
-"""Optional build step for the authored starter text only, requires gTTS."""
+"""Rebuild fixed lesson and Hangul clips via gTTS or --male via edge-tts."""
 
 from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
@@ -20,6 +20,10 @@ lines = {w["ko"] for w in course["words"]} | {
 lines.update(x["ko"] for g in course["grammar"] for x in g["examples"])
 lines.update(x["ko"] for x in course["reading"]["lines"])
 lines.add("안녕하세요.")
+lines.update("가까나다따라마바빠사싸아자짜차카타파하")
+lines.update("아애야얘어에여예오와왜외요우워웨위유으의이")
+lines.update("국산옷달밤밥강")
+lines.update(ch for w in course["words"] for ch in w["ko"] if "가" <= ch <= "힣")
 root = Path("backend/audio/male" if male else "backend/audio")
 root.mkdir(exist_ok=True)
 
