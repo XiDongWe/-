@@ -30,7 +30,7 @@ onMounted(() => {
         name: "分钟",
         type: "bar",
         barMaxWidth: 36,
-        itemStyle: { color: "#496af3", borderRadius: [6, 6, 0, 0] },
+        itemStyle: { color: "#1888cc", borderRadius: [6, 6, 0, 0] },
         data: days.map(
           (d) =>
             +((s.days.find((x) => x.day === d)?.seconds || 0) / 60).toFixed(1),

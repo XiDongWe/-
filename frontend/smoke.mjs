@@ -14,6 +14,11 @@ try {
   const snap = (name) => p.screenshot({ path: "../.temp/" + name + ".png" });
   await p.locator(".player").waitFor();
   await snap("desktop");
+  await p.getByTitle("深色模式").click();
+  await p.waitForTimeout(200);
+  await snap("night");
+  await p.getByTitle("浅色模式").click();
+  await p.waitForTimeout(200);
   for (const width of [320, 390, 768, 1024]) {
     await p.setViewportSize({ width, height: 844 });
     assert.equal(

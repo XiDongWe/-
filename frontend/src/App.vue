@@ -347,7 +347,7 @@ const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟
         }}<button title="服务设置" @click="go(9)"><Settings2 /></button>
       </div>
     </aside>
-    <main>
+    <main :class="{ skyline: page === 0 && !detail }">
       <header>
         <button class="hamb" @click="menu = true"><Menu /></button>
         <h1>
