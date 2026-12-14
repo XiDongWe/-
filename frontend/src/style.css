@@ -1083,7 +1083,7 @@ footer {
 
 /* Keep the horizon above the study cards. */
 .skyline {
-  --sky-height: 355px;
+  --sky-height: 336px;
   --sky-width: max(1010px, 100%);
   --sky-x: 50%;
   isolation: isolate;
@@ -1097,10 +1097,105 @@ footer {
   z-index: -1;
   pointer-events: none;
   background:
-    linear-gradient(0deg, var(--bg), transparent 26%),
-    linear-gradient(90deg, #effaffb8, transparent 62%),
-    url("./sky.svg") var(--sky-x) top / var(--sky-width) 100% no-repeat,
-    linear-gradient(166deg, #97d9ff 4%, #70c5f8 49%, #ceefff 85%);
+    linear-gradient(0deg, var(--bg), transparent 29%),
+    linear-gradient(90deg, #effaff52, transparent 48%),
+    url("./sky.webp") var(--sky-x) top / var(--sky-width) 100% no-repeat,
+    #b3d5ef;
+}
+.atmosphere {
+  position: absolute;
+  inset: 0 0 auto;
+  height: var(--sky-height);
+  overflow: hidden;
+  pointer-events: none;
+  z-index: -1;
+}
+.atmosphere::before {
+  content: "";
+  position: absolute;
+  inset: 43% -22% 18%;
+  background:
+    radial-gradient(ellipse 15% 20% at 43% 45%, #fff9, transparent),
+    radial-gradient(ellipse 12% 15% at 55% 61%, #fffc, transparent),
+    radial-gradient(ellipse 14% 24% at 64% 78%, #fffa, transparent),
+    radial-gradient(ellipse 13% 10% at 74% 56%, #ffffff94, transparent);
+  animation: drift 24s ease-in-out infinite alternate;
+}
+.flock {
+  position: absolute;
+  top: 34%;
+  left: 46%;
+  width: 56px;
+  height: 26px;
+  color: #2c4866;
+  animation: glide 27s linear -9s infinite;
+}
+.flock svg {
+  position: absolute;
+  width: 15px;
+  height: 9px;
+  transform-origin: bottom center;
+  animation: wing 3.6s ease-in-out infinite;
+}
+.flock svg:nth-child(2) {
+  left: 25px;
+  top: 11px;
+  width: 10px;
+  animation-delay: -1.5s;
+}
+.flock svg:last-child {
+  left: 42px;
+  top: 4px;
+  width: 8px;
+  animation-delay: -2.1s;
+}
+@keyframes drift {
+  from { transform: translate3d(-9%, 3%, 0); opacity: .48; }
+  to { transform: translate3d(10%, -6%, 0); opacity: .86; }
+}
+@keyframes glide {
+  0% { transform: translate3d(14vw, 16px, 0); opacity: 0; }
+  10%, 64% { opacity: .74; }
+  42% { transform: translate3d(0, -6px, 0); }
+  80%, 100% { transform: translate3d(-13vw, 9px, 0); opacity: 0; }
+}
+@keyframes wing {
+  0%, 20%, 40%, 100% { transform: scaleY(.95); }
+  10%, 30% { transform: scaleY(.26); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .flock, .flock svg, .atmosphere::before {
+    animation: none;
+  }
+}
+.dark .atmosphere {
+  opacity: .32;
+}
+@media (min-width: 826px) and (max-width: 1460px) {
+  .flock {
+    left: 54%;
+    animation-name: glide-small;
+  }
+}
+@media (max-width: 825px) {
+  .flock {
+    top: 26%;
+    left: 44%;
+    scale: .7;
+  }
+}
+@media (max-width: 480px) {
+  .flock {
+    left: 47%;
+    top: 33%;
+    animation-name: glide-small;
+  }
+}
+@keyframes glide-small {
+  0%, 85%, 100% { opacity: 0; }
+  12%, 63% { opacity: .72; }
+  from { transform: translate3d(6vw, 5px, 0); }
+  to { transform: translate3d(-7vw, -24px, 0); }
 }
 .skyline header {
   background: #ffffff40;
@@ -1132,7 +1227,7 @@ footer {
   background:
     linear-gradient(0deg, var(--bg), transparent 30%),
     linear-gradient(100deg, #122b4ef5, #173a6966 74%, #173964a8),
-    url("./sky.svg") var(--sky-x) top / var(--sky-width) 100% no-repeat,
+    url("./sky.webp") var(--sky-x) top / var(--sky-width) 100% no-repeat,
     linear-gradient(#11264c, #3672a2);
 }
 .dark .skyline header {
@@ -1145,14 +1240,14 @@ footer {
 @media (max-width: 1190px) {
   .skyline {
     --sky-x: 63%;
-    --sky-height: 330px;
+    --sky-height: 315px;
   }
 }
 @media (max-width: 825px) {
   .skyline {
     --sky-x: 69%;
     --sky-width: 880px;
-    --sky-height: 305px;
+    --sky-height: 290px;
   }
   .skyline header {
     height: 55px;
@@ -1163,8 +1258,9 @@ footer {
 }
 @media (max-width: 640px) {
   .skyline {
-    --sky-width: 690px;
-    --sky-height: 290px;
+    --sky-width: 765px;
+    --sky-height: 266px;
+    --sky-x: 73%;
   }
   .skyline .intro {
     margin: 0;

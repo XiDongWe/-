@@ -348,6 +348,13 @@ const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟
       </div>
     </aside>
     <main :class="{ skyline: page === 0 && !detail }">
+      <div v-if="page === 0 && !detail" class="atmosphere" aria-hidden="true">
+        <div class="flock">
+          <svg v-for="n in 3" :key="n" viewBox="0 0 36 16" fill="currentColor">
+            <path d="M0 3 Q10 2 18 10 Q25 1 36 0 Q26 3 19 13 L18 16 16 12 Q10 6 0 3" />
+          </svg>
+        </div>
+      </div>
       <header>
         <button class="hamb" @click="menu = true"><Menu /></button>
         <h1>

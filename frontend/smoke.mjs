@@ -14,6 +14,14 @@ try {
   const snap = (name) => p.screenshot({ path: "../.temp/" + name + ".png" });
   await p.locator(".player").waitFor();
   await snap("desktop");
+  const motion = () => p.locator(".atmosphere").evaluate((el) =>
+    el.getAnimations({ subtree: true }).map((a) => a.animationName)
+  );
+  assert.ok((await motion()).some((name) => name.startsWith("glide")));
+  assert.ok((await motion()).includes("drift"));
+  await p.emulateMedia({ reducedMotion: "reduce" });
+  assert.deepEqual(await motion(), []);
+  await p.emulateMedia({ reducedMotion: "no-preference" });
   await p.getByTitle("深色模式").click();
   await p.waitForTimeout(200);
   await snap("night");
