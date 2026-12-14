@@ -351,13 +351,21 @@ const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟
       <div v-if="page === 0 && !detail" class="atmosphere" aria-hidden="true">
         <div class="flock">
           <svg v-for="n in 3" :key="n" viewBox="0 0 36 16" fill="currentColor">
-            <path d="M0 3 Q10 2 18 10 Q25 1 36 0 Q26 3 19 13 L18 16 16 12 Q10 6 0 3" />
+            <path
+              d="M0 3 Q10 2 18 10 Q25 1 36 0 Q26 3 19 13 L18 16 16 12 Q10 6 0 3"
+            />
           </svg>
         </div>
       </div>
       <header>
         <button class="hamb" @click="menu = true"><Menu /></button>
-        <h1>
+        <div v-if="page === 0 && !detail && ready" class="date-line">
+          <CalendarDays />{{
+            s.today.replace("-", " 年 ").replace("-", " 月 ")
+          }}
+          日　星期{{ "日一二三四五六"[new Date(s.today).getUTCDay()] }}
+        </div>
+        <h1 v-else>
           {{
             detail
               ? labels[part]
@@ -394,22 +402,29 @@ const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟
         />
         <div v-else-if="page === 0" class="homegrid">
           <div class="intro">
-            <div>
-              <h1>안녕하세요! <span>今天也一起学韩语吧</span></h1>
-              <p>
-                <CalendarDays />{{
-                  s.today.replace("-", " 年 ").replace("-", " 月 ")
-                }}
-                日　星期{{ "日一二三四五六"[new Date(s.today).getUTCDay()] }}
-              </p>
-            </div>
-            <button class="primary big" @click="course ? begin(course) : go(1)">
+            <p class="course-meta">
+              Day
               {{
-                course?.id
-                  ? pct === 100
-                    ? "复习今日课程"
-                    : "继续今日学习"
-                  : "开始今日学习"
+                String(studied.size + (studied.has(s.today) ? 0 : 1)).padStart(
+                  2,
+                  "0",
+                )
+              }}
+              <span>{{ course?.source || "今日课程" }}</span>
+            </p>
+            <h1>{{ course?.topic || "今天想学什么？" }}</h1>
+            <button
+              class="course-start"
+              @click="course ? begin(course) : go(1)"
+            >
+              {{
+                !course
+                  ? "选择主题"
+                  : course.id
+                    ? pct === 100
+                      ? "复习今日课程"
+                      : "继续今日学习"
+                    : "开始今日学习"
               }}<ArrowRight />
             </button>
           </div>
@@ -432,19 +447,8 @@ const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟
             <section class="panel daily">
               <div class="between">
                 <h2>今日进度</h2>
-                <span class="tag"
-                  >Day
-                  {{
-                    String(
-                      studied.size + (studied.has(s.today) ? 0 : 1),
-                    ).padStart(2, "0")
-                  }}</span
-                >
-              </div>
-              <div class="between topic">
-                <span>{{ course?.topic || "等待生成课程" }}</span
-                ><button @click="go(1)">
-                  {{ course?.source || "今日课程" }} <ChevronRight />
+                <button class="quiet" @click="go(1)">
+                  课程详情<ChevronRight />
                 </button>
               </div>
               <div class="progress"><i :style="{ width: pct + '%' }"></i></div>
@@ -477,7 +481,12 @@ const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟
               </button>
             </section>
             <section class="panel stats">
-              <h2>学习概览</h2>
+              <div class="between">
+                <h2>学习概览</h2>
+                <button class="quiet" @click="go(8)">
+                  全部统计<ChevronRight />
+                </button>
+              </div>
               <div class="statgrid">
                 <div
                   v-for="[name, v, icon, color] in [
@@ -491,10 +500,10 @@ const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟
                   <b>{{ v }}</b>
                 </div>
               </div>
+              <button class="link" @click="go(7)">
+                <CalendarCheck class="blue" />学习日历与记录<ChevronRight />
+              </button>
             </section>
-            <button class="panel link" @click="go(7)">
-              <CalendarCheck class="blue" />学习日历与记录<ChevronRight />
-            </button>
           </div>
         </div>
         <Practice
@@ -562,8 +571,7 @@ const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟
               <button @click="flip(1)"><ChevronRight /></button>
             </div>
             <div class="cal">
-              <span v-for="d in '一二三四五六日'">{{ d }}</span
-              ><button
+              <span v-for="d in '一二三四五六日'">{{ d }}</span><button
                 v-for="d in calendar"
                 :class="{
                   muted: !d.startsWith(month),

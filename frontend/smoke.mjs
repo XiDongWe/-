@@ -14,9 +14,12 @@ try {
   const snap = (name) => p.screenshot({ path: "../.temp/" + name + ".png" });
   await p.locator(".player").waitFor();
   await snap("desktop");
-  const motion = () => p.locator(".atmosphere").evaluate((el) =>
-    el.getAnimations({ subtree: true }).map((a) => a.animationName)
-  );
+  const motion = () =>
+    p
+      .locator(".atmosphere")
+      .evaluate((el) =>
+        el.getAnimations({ subtree: true }).map((a) => a.animationName),
+      );
   assert.ok((await motion()).some((name) => name.startsWith("glide")));
   assert.ok((await motion()).includes("drift"));
   await p.emulateMedia({ reducedMotion: "reduce" });
@@ -34,6 +37,21 @@ try {
       width,
     );
     if (width === 390) await snap("mobile");
+    if (width <= 390) {
+      for (const tab of [1, 2, 0]) {
+        await p.locator(".tabs button").nth(tab).click();
+        const fits = await p
+          .locator(".deck")
+          .evaluate(
+            (deck) =>
+              deck.scrollWidth <= deck.clientWidth &&
+              deck.querySelector(".now").getBoundingClientRect().bottom <=
+                deck.querySelector(".controls").getBoundingClientRect().top,
+          );
+        assert.ok(fits, "Playback controls must fit below the study text");
+        if (width === 390 && tab === 2) await snap("sentence");
+      }
+    }
   }
   await p.setViewportSize({ width: 1280, height: 880 });
   await p.evaluate(() => {

@@ -246,28 +246,37 @@ function startTest() {
 </script>
 <template>
   <section class="panel practice">
-    <div class="flex items-center justify-between gap-2">
-      <h2><Headphones class="blue" />听读练习</h2>
+    <div class="practice-heading">
+      <div v-if="home" class="tabs">
+        <button
+          v-for="(label, k, i) in labels"
+          :class="{ active: tab === k }"
+          @click="tab = k"
+        >
+          {{ label }} <small>{{ counts[i] }}</small>
+        </button>
+      </div>
+      <h2 v-else><Headphones class="blue" />听读练习</h2>
       <button class="quiet" @click="hidden = !hidden">
         <Eye v-if="hidden" /><EyeOff v-else />{{ hidden ? "显示" : "隐藏" }}释义
       </button>
     </div>
-    <div v-if="home" class="tabs">
-      <button
-        v-for="(label, k, i) in labels"
-        :class="{ active: tab === k }"
-        @click="tab = k"
-      >
-        {{ label }} <small>{{ counts[i] }}</small>
-      </button>
-    </div>
-    <label v-else class="search"
+    <label v-if="!home" class="search"
       ><Search /><input v-model="query" placeholder="搜索韩语、中文或课程主题"
     /></label>
-    <template v-if="current">
+    <div v-if="current" class="deck">
       <div class="player">
         <div class="now">
-          <strong lang="ko">{{ current.title }}</strong>
+          <div class="position">
+            <span
+              >{{ String(index + 1).padStart(2, "0") }} /
+              {{ rows.length }}</span
+            >
+            {{ current.meta }}
+          </div>
+          <strong lang="ko" :class="{ phrase: current.title.length > 7 }">{{
+            current.title
+          }}</strong>
           <p v-if="!hidden">{{ current.sub }}</p>
           <p v-if="tab === 'grammar'" lang="ko">{{ current.text }}</p>
         </div>
@@ -290,41 +299,43 @@ function startTest() {
           </button>
         </div>
       </div>
-    </template>
-    <div class="controls">
-      <label
-        ><Mic2 /><select v-model="voice" aria-label="发音人" @change="stop()">
-          <option value="auto">韩语女声</option>
-          <option value="male">韩语男声</option>
-          <option v-if="remote" value="remote">TTS 发音人</option>
-          <option v-for="v in voices" :value="v.voiceURI">{{ v.name }}</option>
-        </select></label
-      >
-      <label
-        ><AudioLines /><select
-          v-model="rate"
-          aria-label="语速"
-          @change="stop()"
+      <div class="controls">
+        <label
+          ><Mic2 /><select v-model="voice" aria-label="发音人" @change="stop()">
+            <option value="auto">韩语女声</option>
+            <option value="male">韩语男声</option>
+            <option v-if="remote" value="remote">TTS 发音人</option>
+            <option v-for="v in voices" :value="v.voiceURI">
+              {{ v.name }}
+            </option>
+          </select></label
         >
-          <option v-for="n in [0.5, 0.75, 1, 1.25, 1.5]" :value="n">
-            {{ n }}×
-          </option>
-        </select></label
-      >
-      <label
-        ><Repeat /><select
-          v-model="repeat"
-          aria-label="重复次数"
-          @change="stop()"
+        <label
+          ><AudioLines /><select
+            v-model="rate"
+            aria-label="语速"
+            @change="stop()"
+          >
+            <option v-for="n in [0.5, 0.75, 1, 1.25, 1.5]" :value="n">
+              {{ n }}×
+            </option>
+          </select></label
         >
-          <option v-for="n in [1, 2, 3, 5]" :value="n">{{ n }} 遍</option>
-        </select></label
-      >
-      <label v-if="tab !== 'reading'"
-        ><input type="checkbox" v-model="withExample" />{{
-          tab === "words" ? "带例句" : "全部例句"
-        }}</label
-      >
+        <label
+          ><Repeat /><select
+            v-model="repeat"
+            aria-label="重复次数"
+            @change="stop()"
+          >
+            <option v-for="n in [1, 2, 3, 5]" :value="n">{{ n }} 遍</option>
+          </select></label
+        >
+        <label v-if="tab !== 'reading'"
+          ><input type="checkbox" v-model="withExample" />{{
+            tab === "words" ? "带例句" : "全部例句"
+          }}</label
+        >
+      </div>
     </div>
     <div class="listhead" v-if="rows.length">
       <label
@@ -334,12 +345,13 @@ function startTest() {
           :checked="chosen.length === rows.length"
           :indeterminate="chosen.length > 0 && chosen.length < rows.length"
           @change="selectAll"
-        />全选 <span>· 已选 {{ chosen.length }}</span></label
+        />全选
+        <span v-if="chosen.length">· 已选 {{ chosen.length }}</span></label
       >
       <div class="flex gap-2">
         <button class="soft" @click="startTest"><Shuffle />听音选义</button>
         <button
-          class="primary"
+          :class="chosen.length ? 'primary' : 'soft'"
           @click="playing ? stop() : listen(chosen.length ? chosen : rows)"
         >
           <Square v-if="playing" fill="currentColor" /><Play
