@@ -1,4 +1,5 @@
-import json
+import json, re
+from .tracks import label, TRACKS, LANGS
 import httpx
 from fastapi import HTTPException
 from pydantic import TypeAdapter
@@ -17,9 +18,16 @@ STAGES = [
 ]
 
 
-def generate(settings, key, request, old, history):
+def generate(settings, key, request, old, history, code="ko"):
     if not key:
         raise HTTPException(409, "AI 未配置，请先在设置中保存 API Key。")
+    lang, track, level = TRACKS[code]
+    direction = label(code)
+    extra = {
+        "ko": "韩国标准语，尊重朝鲜语习惯，hanja 填汉字词来源。",
+        "ja": "日语标准语，hanja 填假名读音。",
+        "en": "自然美式英语，hanja 填国际音标。",
+    }[lang]
     module = request.module
     schema = TypeAdapter(SCHEMAS[module])
     avoid = {w["ko"] for c in history for w in c["words"]}
@@ -36,6 +44,7 @@ def generate(settings, key, request, old, history):
         else "巩固当前水平"
     )
     context = {
+        "学习路线": direction,
         "配置": settings.model_dump(exclude={"url", "model"}),
         "课次": len(history) + 1,
         "阶段": STAGES[min(len(history) // 30, 2)],
@@ -55,7 +64,7 @@ def generate(settings, key, request, old, history):
     messages = [
         {
             "role": "system",
-            "content": """你是韩语教师。按配置的 words 和 grammar 数量精确生成。韩国标准语，尊重朝鲜语习惯，无中文谐音。日常高频词，搭配附译文，中文解释，自然韩语例句。原创短文尽量使用课程的词和语法，逐句分析结构、常用表达、意群，并为每个表面词形提供中文 glossary。answer 为从零开始的选项索引。只返回符合 schema 的 JSON，数组也可包在同名模块字段中。""",
+            "content": f"""你是{LANGS[lang]}教师。只生成{direction}内容，优先遵守该路线难度，围绕考试题型或日常交流设计原创练习。所有 ko 字段代表目标语言原文，必须使用{LANGS[lang]}。{extra}按配置的 words 和 grammar 数量精确生成。无中文谐音。搭配附译文，中文解释，自然例句。原创短文尽量使用课程的词和语法，逐句分析结构、常用表达、意群，并为每个表面词形提供中文 glossary。answer 为从零开始的选项索引。只返回符合 schema 的 JSON，数组也可包在同名模块字段中。""",
         },
         {"role": "user", "content": json.dumps(context, ensure_ascii=False)},
     ]
@@ -89,6 +98,15 @@ def generate(settings, key, request, old, history):
             ):
                 raise ValueError()
             if module in ("all", "grammar") and len(course.grammar) != settings.grammar:
+                raise ValueError()
+            strings = (
+                [w.ko for w in course.words]
+                + [w.example.ko for w in course.words]
+                + [e.ko for g in course.grammar for e in g.examples]
+                + [line.ko for line in course.reading.lines]
+            )
+            pattern = {"ko": "[가-힣]", "ja": "[ぁ-ヿ一-龥]", "en": "[a-zA-Z]"}[lang]
+            if any(not re.search(pattern, x) for x in strings):
                 raise ValueError()
             return course.model_dump()
         except (httpx.HTTPError, httpx.InvalidURL):

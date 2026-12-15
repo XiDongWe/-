@@ -29,7 +29,13 @@ class Settings(BaseModel):
         v = v.strip().rstrip("/")
         u = urlsplit(v)
         if (
-            u.scheme not in ("http", "https")
+            (
+                u.scheme != "https"
+                and not (
+                    u.scheme == "http"
+                    and u.hostname in ("localhost", "127.0.0.1", "::1")
+                )
+            )
             or not u.hostname
             or u.username is not None
             or u.query
@@ -45,7 +51,7 @@ class Update(Settings):
 
 
 class Example(BaseModel):
-    ko: Korean
+    ko: Text
     zh: Text
 
 
@@ -74,7 +80,7 @@ class Quiz(BaseModel):
 
 
 class Grammar(BaseModel):
-    name: Korean
+    name: Text
     meaning: Text
     rule: Text
     scene: Text
@@ -120,8 +126,18 @@ class Generate(BaseModel):
 
 class Action(BaseModel):
     version: int
-    kind: Literal["words", "grammar", "reading", "time", "favorite", "mistake"]
+    kind: Literal[
+        "dictation",
+        "sentence",
+        "words",
+        "grammar",
+        "reading",
+        "time",
+        "favorite",
+        "mistake",
+    ]
     item: int = Field(ge=0, default=0)
+    typed: str = Field(default="", max_length=2000)
     rating: int = Field(ge=0, le=4, default=0)
     answers: list[int] = Field(default_factory=list, max_length=100)
     seconds: int = Field(default=0, ge=0, le=60)

@@ -1,3 +1,4 @@
+import { currentTrack, locales } from "./tracks";
 import { ref } from "vue";
 export const voices = ref<SpeechSynthesisVoice[]>([]);
 export const voice = ref(localStorage.voice || "auto");
@@ -12,8 +13,13 @@ export function warn(message: string) {
   timer = window.setTimeout(() => (notice.value = ""), 5000);
 }
 const synth = window.speechSynthesis;
-function update() {
-  voices.value = synth?.getVoices().filter((v) => /^ko/i.test(v.lang)) || [];
+export function update() {
+  voices.value =
+    synth
+      ?.getVoices()
+      .filter((v) =>
+        v.lang.toLowerCase().startsWith(currentTrack.value.lang),
+      ) || [];
 }
 update();
 synth?.addEventListener("voiceschanged", update);
@@ -30,13 +36,14 @@ export function stop() {
 function speak(text: string, id: number) {
   const v =
     voices.value.find((x) => x.voiceURI === voice.value) || voices.value[0];
-  if (!v) throw Error("未找到韩语声音，请安装韩语语音包或在设置中配置 TTS。");
+  if (!v)
+    throw Error("未找到当前语言声音，请安装对应语音包或在设置中配置 TTS。");
   return new Promise<void>((resolve, reject) => {
     if (id !== seq) return resolve();
     const u = new SpeechSynthesisUtterance(text);
     u.voice = v;
     u.rate = rate.value;
-    u.lang = "ko-KR";
+    u.lang = v.lang || locales[currentTrack.value.lang];
     u.onend = () => resolve();
     u.onerror = () => reject(Error("浏览器朗读失败，请更换声音。"));
     release = resolve;
@@ -50,7 +57,7 @@ export function resetClips() {
 async function one(text: string, id: number) {
   if (!["auto", "male", "remote"].includes(voice.value)) return speak(text, id);
   const remote = voice.value === "remote",
-    key = voice.value + text;
+    key = currentTrack.value.lang + voice.value + text;
   if (!clips.has(key)) {
     const res = window.HaruDevice
       ? await (

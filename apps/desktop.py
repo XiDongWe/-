@@ -74,6 +74,12 @@ def launch():
                     ]
                     == "약속"
                 )
+                assert (
+                    len(
+                        json.load(urllib.request.urlopen(url + "api/tracks"))["options"]
+                    )
+                    == 22
+                )
                 request = urllib.request.Request(
                     url + "api/sound",
                     data=json.dumps({"text": "약속"}).encode(),
@@ -83,7 +89,7 @@ def launch():
                 if "--window-test" not in sys.argv:
                     return
             window = webview.create_window(
-                "Haru · 韩语学习",
+                "Haru · 多语言学习",
                 url,
                 width=1260,
                 height=860,

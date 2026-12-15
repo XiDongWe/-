@@ -11,7 +11,10 @@ from sqlalchemy.orm.exc import StaleDataError
 from .db import Session, Profile, Lesson, Activity, ROOT, migrate, today
 from .models import Settings, Update, Generate, Action, ListeningAnswer
 from .generator import generate
-from .starter import starter
+from .tracks import TRACKS, LANGS, sample, label
+from .protection import seal, unseal
+from .db import Preference
+from .review import now, schedule, clean
 from .speech import router
 
 
@@ -21,7 +24,7 @@ async def lifespan(app):
     yield
 
 
-app = FastAPI(title="Haru · 韩语学习", lifespan=lifespan)
+app = FastAPI(title="Haru · 多语言学习", lifespan=lifespan)
 app.include_router(router)
 
 
@@ -43,9 +46,50 @@ async def invalid(request, exc):
     return JSONResponse({"detail": "参数无效，请检查填写格式和范围。"}, 422)
 
 
-def session():
+def session(request: Request):
+    code = request.headers.get("X-Track", "ko")
+    if code not in TRACKS:
+        raise HTTPException(422, "未知学习路线")
     with Session() as s:
+        s.info["track"] = code
+        s.info["profile"] = s.scalar(
+            select(Profile.id).filter_by(user_id=1, language_id=code)
+        )
         yield s
+
+
+@app.get("/api/tracks")
+def tracks(s=Depends(session)):
+    return dict(
+        active=s.get(Preference, 1).track,
+        options=[
+            dict(code=k, lang=a, language=LANGS[a], track=b, level=c, title=label(k))
+            for k, (a, b, c) in TRACKS.items()
+        ],
+    )
+
+
+@app.put("/api/tracks/{code}")
+def choose(code: str, s=Depends(session)):
+    if code not in TRACKS:
+        raise HTTPException(422, "未知学习路线")
+    s.get(Preference, 1).track = code
+    s.commit()
+    return {"active": code}
+
+
+def plan(s):
+    base, key = config(s.get(Profile, 1))
+    code = s.info["track"]
+    if code != "ko":
+        profile = s.get(Profile, s.info["profile"])
+        local = profile.config or dict(
+            goal=label(code) + " · 听读、拼写与表达", level=TRACKS[code][2]
+        )
+        base = Settings.model_validate(
+            {**local, "url": base.url, "model": base.model, "level": TRACKS[code][2]}
+        )
+    return base, key
 
 
 def config(p):
@@ -56,12 +100,12 @@ def config(p):
             "model": os.getenv("AI_MODEL", "gpt-4o-mini"),
         }
     )
-    return settings, p.secret if p.config else os.getenv("AI_API_KEY", "")
+    return settings, unseal(p.secret) if p.config else os.getenv("AI_API_KEY", "")
 
 
 @app.get("/api/settings")
 def settings(s=Depends(session)):
-    c, key = config(s.get(Profile, 1))
+    c, key = plan(s)
     return dict(**c.model_dump(), configured=bool(key))
 
 
@@ -69,16 +113,18 @@ def settings(s=Depends(session)):
 def save(data: Update, s=Depends(session)):
     p = s.get(Profile, 1)
     old, key = config(p)
-    p.secret = (
+    p.secret = seal(
         "" if data.clear else data.key.strip() or (key if old.url == data.url else "")
     )
-    p.config = data.model_dump(exclude={"clear", "key"})
+    target = s.get(Profile, s.info["profile"])
+    target.config = data.model_dump(exclude={"clear", "key", "url", "model"})
+    p.config = {**p.config, "url": data.url, "model": data.model}
     s.commit()
     return settings(s)
 
 
 def find(s, day):
-    return s.scalar(select(Lesson).filter_by(profile=1, day=day))
+    return s.scalar(select(Lesson).filter_by(profile=s.info["profile"], day=day))
 
 
 def events(s, l):
@@ -90,7 +136,16 @@ def events(s, l):
 def progress(s, l):
     state = {
         k: {}
-        for k in ("words", "grammar", "reading", "favorite", "mistake", "listening")
+        for k in (
+            "words",
+            "grammar",
+            "reading",
+            "favorite",
+            "mistake",
+            "listening",
+            "dictation",
+            "sentence",
+        )
     }
     for e in events(s, l):
         if e.kind == "revision":
@@ -99,8 +154,8 @@ def progress(s, l):
             if key == "words":
                 state["favorite"] = {}
                 state["mistake"] = {}
-        elif e.kind == "listening":
-            state["listening"][e.id] = e.value
+        elif e.kind in ("listening", "dictation", "sentence"):
+            state[e.kind][e.id] = e.value
         else:
             state[e.kind][e.item] = e.value
     return state
@@ -121,14 +176,29 @@ def view(s, l):
 
 
 def lessons(s):
-    return s.scalars(select(Lesson).filter_by(profile=1).order_by(Lesson.day)).all()
+    return s.scalars(
+        select(Lesson).filter_by(profile=s.info["profile"]).order_by(Lesson.day)
+    ).all()
 
 
 @app.get("/api/home")
 def home(s=Depends(session)):
     rows = []
+    due = []
+    attempts = correct = 0
+    next_due = None
+    instant = now().isoformat()
     for l in lessons(s):
         p = progress(s, l)
+        for i, word in p["words"].items():
+            when = word.get("due", "")
+            if when <= instant:
+                due.append(dict(day=l.day, item=i, due=when))
+            elif not next_due or when < next_due:
+                next_due = when
+        for section in ("dictation", "sentence"):
+            attempts += len(p[section])
+            correct += sum(x["correct"] for x in p[section].values())
         rows.append(
             dict(
                 day=l.day,
@@ -143,7 +213,13 @@ def home(s=Depends(session)):
                 total=len(l.body["words"]) + len(l.body["grammar"]) + 1,
             )
         )
-    return dict(today=today(), days=rows)
+    return dict(
+        today=today(),
+        days=rows,
+        due=sorted(due, key=lambda x: x["due"]),
+        nextDue=next_due,
+        writing=[correct, attempts],
+    )
 
 
 @app.get("/api/library")
@@ -166,14 +242,17 @@ def commit(s, l):
 
 
 @app.get("/api/starter")
-def preview():
+def preview(request: Request = None):
+    code = request.headers.get("X-Track", "ko") if request else "ko"
+    if code not in TRACKS:
+        raise HTTPException(422, "未知学习路线")
     return dict(
-        **starter(),
+        **sample(code),
         id=0,
         version=0,
         day=today(),
         seconds=0,
-        source="内置入门课",
+        source="内置入门课" if code == "ko" else "内置示例课",
         state={k: {} for k in ("words", "grammar", "reading", "favorite", "mistake")},
     )
 
@@ -182,11 +261,16 @@ def preview():
 def introductory(s=Depends(session)):
     if find(s, today()) or any(l.source.startswith("内置") for l in lessons(s)):
         raise HTTPException(409, "今天已有课程或已使用过入门课。")
-    body = starter()
+    body = sample(s.info["track"])
     used = {w["ko"] for l in lessons(s) for w in l.body["words"]}
     if used.intersection(w["ko"] for w in body["words"]):
         raise HTTPException(409, "入门课与已有课程重复。")
-    l = Lesson(profile=1, day=today(), source="内置入门课", body=body)
+    l = Lesson(
+        profile=s.info["profile"],
+        day=today(),
+        source="内置入门课" if s.info["track"] == "ko" else "内置示例课",
+        body=body,
+    )
     s.add(l)
     return commit(s, l)
 
@@ -199,7 +283,7 @@ def build(data: Generate, s=Depends(session)):
         return view(s, l)
     if data.module != "all" and (not l or data.version != l.version):
         raise HTTPException(409, "请先打开今日课程并刷新。")
-    c, key = config(s.get(Profile, 1))
+    c, key = plan(s)
     history = []
     for row in lessons(s):
         p = progress(s, row)
@@ -214,7 +298,7 @@ def build(data: Generate, s=Depends(session)):
         scores = [x["score"] for k in ("grammar", "reading") for x in p[k].values()]
         scores.extend(int(x["correct"]) * 100 for x in p["listening"].values())
         history.append({**row.body, "weak": weak, "scores": scores})
-    body = generate(c, key, data, l.body if l else None, history)
+    body = generate(c, key, data, l.body if l else None, history, s.info["track"])
     if l:
         s.add(
             Activity(
@@ -230,7 +314,7 @@ def build(data: Generate, s=Depends(session)):
         if l.source.startswith("内置"):
             l.source = "内置课 · AI 更新"
     else:
-        l = Lesson(profile=1, day=day, source="AI 生成", body=body)
+        l = Lesson(profile=s.info["profile"], day=day, source="AI 生成", body=body)
         s.add(l)
     return commit(s, l)
 
@@ -253,10 +337,57 @@ def record(day: date, data: Action, s=Depends(session)):
     kind, i = data.kind, data.item
     section = kind if kind in ("grammar", "reading") else "words"
     invalid = HTTPException(422, "学习项目或答案无效")
+    if kind == "sentence":
+        lines = l.body["reading"]["lines"]
+        if i >= len(lines) or not data.typed.strip():
+            raise invalid
+        expected = lines[i]["ko"]
+        s.add(
+            Activity(
+                lesson=l.id,
+                kind=kind,
+                item=i,
+                value=dict(
+                    correct=clean(data.typed) == clean(expected),
+                    typed=data.typed,
+                    expected=expected,
+                ),
+                version=l.version,
+            )
+        )
+        return commit(s, l)
     if i >= (1 if section == "reading" else len(l.body[section])):
         raise invalid
     value = {"rating": data.rating}
-    if kind in ("words", "grammar") and not data.rating:
+    if kind == "dictation":
+        if not data.typed.strip():
+            raise invalid
+        expected = l.body["words"][i]["ko"]
+        ok = clean(expected) == clean(data.typed)
+        s.add(
+            Activity(
+                lesson=l.id,
+                kind=kind,
+                item=i,
+                version=l.version,
+                value=dict(correct=ok, typed=data.typed, expected=expected),
+            )
+        )
+        if not ok:
+            s.add(
+                Activity(
+                    lesson=l.id,
+                    kind="mistake",
+                    item=i,
+                    version=l.version,
+                    value={"on": True},
+                )
+            )
+        value = schedule(progress(s, l)["words"].get(i, {}), 3 if ok else 1)
+        kind = "words"
+    elif kind == "words" and data.rating:
+        value = schedule(progress(s, l)["words"].get(i, {}), data.rating)
+    if kind in ("words", "grammar") and not value["rating"]:
         raise invalid
     if kind in ("grammar", "reading"):
         quiz = (
@@ -320,6 +451,13 @@ def listening(answers: list[ListeningAnswer], s=Depends(session)):
             )
         )
         if not ok and a.section == "words":
+            s.add(
+                Activity(
+                    **info,
+                    kind="words",
+                    value=schedule(progress(s, l)["words"].get(a.item, {}), 1),
+                )
+            )
             s.add(Activity(**info, kind="mistake", value={"on": True}))
     s.commit()
     return {"correct": correct, "total": len(answers)}

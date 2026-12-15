@@ -125,7 +125,7 @@ try {
   await p.getByText("已保存到学习统计。").waitFor();
   await btn("关闭").click();
   await p.locator(".tabs button").nth(2).click();
-  assert.equal(await p.locator(".entry").count(), 31);
+  assert.equal(await p.locator(".entry").count(), 30);
   await p.locator(".tabs button").nth(0).click();
   await p.locator(".entrytext").first().click();
   await btn("熟练").click();
@@ -150,6 +150,33 @@ try {
   await btn("设置").click();
   await btn("保存设置").click();
   await p.getByText("设置已保存").waitFor();
+  async function switchTo(language, level, title) {
+    await btn("切换语言和等级").click();
+    await btn(language).click();
+    await btn(level).click();
+    if (level === "N1") await snap("routes");
+    await btn("进入" + title).click();
+    await p.locator(".lang").filter({ hasText: title }).waitFor();
+  }
+  await switchTo("日语", "N1", "日语 · JLPT N1");
+  await p.locator(".now strong").getByText("休館").waitFor();
+  await snap("japanese");
+  await switchTo("英语", "四级", "英语 · CET 四级");
+  await btn("听写练习").click();
+  await popup.locator("input").fill("improv");
+  await btn("检查拼写").click();
+  await popup.getByText(/已加入错词本/).waitFor();
+  await btn("关闭练习").click();
+  await btn("错词本").click();
+  await p.locator(".entry").filter({ hasText: "improve" }).waitFor();
+  await switchTo("韩语", "入门", "韩语 · 日常 入门");
+  await p.getByText("已完成 13%").waitFor();
+  await btn("听写练习").click();
+  await p.getByTitle("韩语键盘").click();
+  for (const k of "ㅇㅑㄱㅅㅗㄱ")
+    await popup.getByRole("button", { name: k, exact: true }).click();
+  await btn("检查拼写").click();
+  await popup.getByText("正确", { exact: true }).waitFor();
   console.log("Browser OK");
 } finally {
   await browser.close();

@@ -623,7 +623,7 @@ input:indeterminate:after {
   color: var(--blue);
   background: var(--card);
 }
-.wrap > .practice {
+.wrap > div:not(.homegrid) > .practice {
   max-width: 980px;
   margin: auto;
 }
@@ -1468,4 +1468,56 @@ footer {
   .intro h1 {
     font-size: 24px;
   }
+}
+
+.skyline .lang {
+  background: #ffffffa8;
+  color: #163e61;
+  padding: 7px 12px;
+  border: 1px solid #ffffffae;
+  border-radius: 20px;
+  font-weight: 600;
+}
+.dark .skyline .lang {
+  background: #193653;
+  color: white;
+  border-color: #ffffff45;
+}
+@media (max-width: 640px) {
+  .date-line {
+    display: none;
+  }
+  .headright {
+    margin-left: auto;
+  }
+  .lang {
+    font-size: 12px;
+  }
+  .skyline .lang {
+    padding: 6px 9px;
+  }
+}
+
+.quick-practice {
+  display: flex;
+  gap: 10px;
+  margin-top: 11px;
+  border-top: 1px solid var(--line);
+  padding-top: 15px;
+}
+.quick-practice button {
+  flex: 1;
+  padding: 10px 3px;
+  font-size: 13px;
+}
+.schedule {
+  font-size: 12px;
+  margin-top: 10px;
+}
+.schedule button {
+  display: inline;
+  color: var(--blue);
+}
+.entrytext span[lang="en"] {
+  word-break: normal;
 }

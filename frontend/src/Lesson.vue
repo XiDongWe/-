@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, ref, watch, onMounted, onUnmounted } from "vue";
 import {
   Volume2,
   Star,
@@ -10,6 +10,7 @@ import {
 } from "lucide-vue-next";
 import { type Course, type Part } from "./store";
 import { play, playing, stop, warn } from "./player";
+import { currentTrack, tokens } from "./tracks";
 import { openGuide } from "./hangul";
 const p = defineProps<{ c: Course; part: Part; i: number; busy: boolean }>();
 const emit = defineEmits<{
@@ -19,7 +20,46 @@ const emit = defineEmits<{
 }>();
 const w = computed(() => p.c.words[p.i]),
   g = computed(() => p.c.grammar[p.i]);
-const mode = ref("纯韩语"),
+const isMobile = !!window.HaruDevice;
+const autoRead = ref(localStorage.autoRead === "yes");
+function toggleRead() {
+  localStorage.autoRead = autoRead.value ? "yes" : "no";
+  if (autoRead.value) play([w.value.ko], 1);
+  else stop();
+}
+function shortcut(e: KeyboardEvent) {
+  if (
+    e.isComposing ||
+    e.repeat ||
+    document.querySelector("dialog[open],.veil") ||
+    e.target instanceof HTMLInputElement ||
+    e.target instanceof HTMLSelectElement ||
+    e.altKey ||
+    e.metaKey
+  )
+    return;
+  if (e.key === "Escape") {
+    emit("back");
+    return;
+  }
+  if (p.part === "reading" || p.busy) return;
+  if (e.ctrlKey && e.key.toLowerCase() === "d" && p.part === "words") {
+    e.preventDefault();
+    emit("record", "favorite", p.i, 0, []);
+    return;
+  }
+  if (e.ctrlKey) return;
+  if (e.key === "ArrowLeft" && p.i > 0) emit("move", p.i - 1);
+  if (e.key === "ArrowRight" && p.i + 1 < count.value) emit("move", p.i + 1);
+  if (/^[1-4]$/.test(e.key)) submit(+e.key);
+  if (e.code === "Space" && p.part === "words") {
+    e.preventDefault();
+    play([w.value.ko], 1);
+  }
+}
+onMounted(() => window.addEventListener("keydown", shortcut));
+onUnmounted(() => window.removeEventListener("keydown", shortcut));
+const mode = ref("原文"),
   hint = ref(""),
   answers = ref<number[]>([]);
 const questions = computed(() =>
@@ -39,6 +79,7 @@ watch(
   () => {
     answers.value = [];
     stop();
+    if (autoRead.value && p.part === "words") play([w.value.ko], 1);
   },
   { immediate: true },
 );
@@ -48,14 +89,17 @@ function submit(n: number) {
   emit("record", p.part, ix.value, n, answers.value);
 }
 function lookup(t: string, d: Record<string, string>) {
-  const k = t.replace(/[^가-힣]/g, "");
+  const k = t.replace(/[^\p{L}\p{M}]/gu, "");
   hint.value =
     t +
     " · " +
     (d[t] ||
       d[k] ||
-      Object.entries(d).find(([key]) => k.startsWith(key))?.[1] ||
-      p.c.words.find((x) => k.startsWith(x.ko))?.zh ||
+      Object.entries(d).find(([key]) =>
+        k.toLowerCase().startsWith(key.toLowerCase()),
+      )?.[1] ||
+      p.c.words.find((x) => k.toLowerCase().startsWith(x.ko.toLowerCase()))
+        ?.zh ||
       "本句未提供这个词的注释");
 }
 </script>
@@ -67,15 +111,32 @@ function lookup(t: string, d: Record<string, string>) {
     </div>
     <template v-if="part === 'words'">
       <div class="centerword">
-        <h1 lang="ko">{{ w.ko }}</h1>
+        <h1 :lang="currentTrack.lang">{{ w.ko }}</h1>
         <button class="round" @click="play([w.ko])"><Volume2 /></button>
       </div>
       <h2>
         {{ w.zh }} <small>{{ w.pos }} · {{ w.level }} {{ w.hanja }}</small>
       </h2>
       <p>{{ w.note }}</p>
+      <div v-if="!isMobile" class="between flex-wrap muted text-sm">
+        <label
+          ><input type="checkbox" v-model="autoRead" @change="toggleRead" />
+          自动朗读</label
+        >
+        <span>空格播放 · ← → 切换 · 1–4 评分</span>
+      </div>
+      <p class="muted text-sm" v-if="last?.due">
+        已评 {{ last.reviews }} 次 · 下次复习
+        {{ new Date(last.due).toLocaleString("zh-CN") }}
+      </p>
       <div class="flex flex-wrap gap-3">
-        <button class="soft" @click="openGuide(w.ko, w.zh)">拼读图</button>
+        <button
+          v-if="currentTrack.lang === 'ko'"
+          class="soft"
+          @click="openGuide(w.ko, w.zh)"
+        >
+          拼读图
+        </button>
         <button class="soft" @click="emit('record', 'favorite', i, 0, [])">
           <Star :class="{ gold: c.state.favorite[i]?.on }" />{{
             c.state.favorite[i]?.on ? "已收藏" : "收藏"
@@ -127,7 +188,7 @@ function lookup(t: string, d: Record<string, string>) {
       <h1>{{ c.reading.title }}</h1>
       <div class="flex gap-2 flex-wrap">
         <button
-          v-for="m in ['纯韩语', '双语', '逐句解析']"
+          v-for="m in ['原文', '双语', '逐句解析']"
           :class="mode === m ? 'primary' : 'soft'"
           @click="mode = m"
         >
@@ -142,18 +203,21 @@ function lookup(t: string, d: Record<string, string>) {
           }}
         </button>
       </div>
-      <p class="hint">{{ hint || "点击韩语单词查义，点击喇叭听句子。" }}</p>
+      <p class="hint">{{ hint || "点击原文查义，点击喇叭听句子。" }}</p>
       <div v-for="(line, n) in c.reading.lines" :class="{ highlight: n === i }">
-        <div class="ko flex-wrap">
+        <div
+          class="ko flex-wrap"
+          :style="{ gap: currentTrack.lang === 'ja' ? '1px' : '7px' }"
+        >
           <button
-            v-for="t in line.ko.split(' ')"
+            v-for="t in tokens(line.ko)"
             @click="lookup(t, line.glossary)"
           >
             {{ t }}
           </button>
           <button @click="play([line.ko])"><Volume2 /></button>
         </div>
-        <p v-if="mode !== '纯韩语'">{{ line.zh }}</p>
+        <p v-if="mode !== '原文'">{{ line.zh }}</p>
         <p class="muted" v-if="mode === '逐句解析'">
           {{ line.chunks }}<br />{{ line.analysis }}
         </p>

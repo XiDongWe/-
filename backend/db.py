@@ -69,24 +69,59 @@ class Activity(Base):
     version: Mapped[int]
 
 
+class Preference(Base):
+    __tablename__ = "preferences"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    track: Mapped[str] = mapped_column(default="ko")
+
+
 def migrate():
+    from .tracks import TRACKS
+
     with engine.begin() as conn:
         version = conn.exec_driver_sql("PRAGMA user_version").scalar()
-        if version > 2:
+        if version > 3:
             raise RuntimeError("数据库版本高于程序版本")
-        if version == 0:
-            Base.metadata.create_all(conn)
+        if version in (1, 2):
+            import sqlite3
+            from contextlib import closing
+            from tempfile import NamedTemporaryFile
+
+            folder = path.parent / "backups"
+            folder.mkdir(exist_ok=True)
+            with NamedTemporaryFile(
+                dir=folder,
+                prefix=path.stem + "-before-v3-",
+                suffix=".sqlite",
+                delete=False,
+            ) as backup:
+                destination = backup.name
+            with closing(sqlite3.connect(destination)) as target:
+                conn.connection.driver_connection.backup(target)
+        Base.metadata.create_all(conn)
         if version == 1:
             conn.exec_driver_sql(
                 "ALTER TABLE language_profiles ADD COLUMN speech JSON NOT NULL DEFAULT '{}'"
             )
-        conn.exec_driver_sql("PRAGMA user_version=2")
+        conn.exec_driver_sql("PRAGMA user_version=3")
         if not conn.exec_driver_sql(
             "SELECT id FROM language_profiles WHERE id=1"
         ).first():
             conn.execute(
                 Profile.__table__.insert().values(id=1, user_id=1, language_id="ko")
             )
+
+        for code in TRACKS:
+            conn.execute(
+                Profile.__table__.insert()
+                .prefix_with("OR IGNORE")
+                .values(user_id=1, language_id=code)
+            )
+        conn.execute(
+            Preference.__table__.insert()
+            .prefix_with("OR IGNORE")
+            .values(id=1, track="ko")
+        )
 
 
 if __name__ == "__main__":

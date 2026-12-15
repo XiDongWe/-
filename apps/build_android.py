@@ -147,5 +147,7 @@ with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as tmp:
     with zipfile.ZipFile(apk) as z:
         assert z.testzip() is None
         assert "assets/index.html" in z.namelist() and "classes.dex" in z.namelist()
-        assert len([p for p in z.namelist() if p.endswith(".mp3")]) == 250
+        audio = ROOT / "backend/audio"
+        expected = {"assets/audio/" + p.relative_to(audio).as_posix() for p in audio.rglob("*.mp3")}
+        assert expected and expected == {p for p in z.namelist() if p.endswith(".mp3")}
     print(apk)

@@ -20,6 +20,7 @@ import {
   BookOpen,
 } from "lucide-vue-next";
 import { api, useStudy, type Course, type Part } from "./store";
+import { currentTrack } from "./tracks";
 import { guide, openGuide } from "./hangul";
 import {
   voice,
@@ -77,15 +78,19 @@ function items(c: Course, key: Part) {
     ...c.words.map((w) => w.example),
     ...c.grammar.flatMap((g) => g.examples),
   ];
-  return sentences.map((x, i) => ({
-    c,
-    i,
-    title: x.ko,
-    sub: x.zh,
-    meta: i < c.reading.lines.length ? "短文" : "例句",
-    text: x.ko,
-    extra: "",
-  }));
+  return sentences
+    .map((x, i) => ({
+      c,
+      i,
+      title: x.ko,
+      sub: x.zh,
+      meta: i < c.reading.lines.length ? "短文" : "例句",
+      text: x.ko,
+      extra: "",
+    }))
+    .filter(
+      (row, i, list) => list.findIndex((r) => r.title === row.title) === i,
+    );
 }
 type Row = ReturnType<typeof items>[number];
 const all = computed(() =>
@@ -264,7 +269,7 @@ function startTest() {
       </button>
     </div>
     <label v-if="!home" class="search"
-      ><Search /><input v-model="query" placeholder="搜索韩语、中文或课程主题"
+      ><Search /><input v-model="query" placeholder="搜索原文、中文或课程主题"
     /></label>
     <div v-if="current" class="deck">
       <div class="player">
@@ -276,18 +281,29 @@ function startTest() {
             >
             {{ current.meta }}
             <button
-              v-if="tab === 'words'"
+              v-if="tab === 'words' && currentTrack.lang === 'ko'"
               class="phonetic-link"
               @click="openGuide(current.title, current.sub)"
             >
               <BookOpen />拼读图
             </button>
           </div>
-          <strong lang="ko" :class="{ phrase: current.title.length > 7 }">{{
-            current.title
-          }}</strong>
-          <p v-if="!hidden">{{ current.sub }}</p>
-          <p v-if="tab === 'grammar'" lang="ko">{{ current.text }}</p>
+          <strong
+            :lang="currentTrack.lang"
+            :class="{ phrase: current.title.length > 7 }"
+            >{{ current.title }}</strong
+          >
+          <p v-if="!hidden">
+            {{ current.sub }}
+            <small
+              style="color: inherit"
+              v-if="currentTrack.lang !== 'ko' && tab === 'words'"
+              >　{{ current.c.words[current.i].hanja }}</small
+            >
+          </p>
+          <p v-if="tab === 'grammar'" :lang="currentTrack.lang">
+            {{ current.text }}
+          </p>
         </div>
         <div class="transport">
           <button title="上一条" @click="step(-1)">
@@ -311,8 +327,8 @@ function startTest() {
       <div class="controls">
         <label
           ><Mic2 /><select v-model="voice" aria-label="发音人" @change="stop()">
-            <option value="auto">韩语女声</option>
-            <option value="male">韩语男声</option>
+            <option value="auto">{{ currentTrack.language }}女声</option>
+            <option value="male">{{ currentTrack.language }}男声</option>
             <option v-if="remote" value="remote">TTS 发音人</option>
             <option v-for="v in voices" :value="v.voiceURI">
               {{ v.name }}
@@ -395,7 +411,7 @@ function startTest() {
           <AudioLines v-if="playing === r.text" /><Volume2 v-else />
         </button>
         <button class="entrytext" @click="open(r)">
-          <span lang="ko"
+          <span :lang="currentTrack.lang"
             >{{ r.title }}
             <small v-if="tab === 'words'">{{ r.meta }}</small></span
           ><span v-if="!hidden">{{ r.sub }}</span>
@@ -449,7 +465,7 @@ function startTest() {
             {{
               tab === "grammar"
                 ? "听例句，选择语法含义"
-                : "听韩语，选择对应释义"
+                : "听原文，选择对应释义"
             }}
           </p>
           <button class="round mx-auto" @click="play([questions[qindex].text])">
@@ -490,7 +506,7 @@ function startTest() {
           ><h2>答对 {{ score }} / {{ questions.length }} 题</h2>
           <p v-if="saved">已保存到学习统计。</p>
           <template v-else
-            ><p v-if="!questions[0].c.id">保存成绩会将入门课设为今日课程。</p>
+            ><p v-if="!questions[0].c.id">保存成绩会将内置课设为今日课程。</p>
             <p v-if="tab === 'words'">保存后，答错的单词将加入错词本。</p>
             <button class="primary" :disabled="saving" @click="saveTest">
               保存成绩

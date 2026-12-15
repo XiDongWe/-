@@ -6,7 +6,8 @@ import httpx
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, field_validator
-from .models import Settings, Text, Korean
+from .models import Settings, Text
+from .protection import seal, unseal
 from .db import Session, Profile, path
 
 router = APIRouter(prefix="/api")
@@ -42,18 +43,19 @@ def save(config: SpeechConfig):
     with Session() as s:
         p = s.get(Profile, 1)
         prev = SpeechConfig(**p.speech)
+        prev.key = unseal(prev.key)
         config.key = (
             ""
             if config.clear
             else config.key.strip() or (prev.key if config.url == prev.url else "")
         )
-        p.speech = config.model_dump(exclude={"clear"})
+        p.speech = {**config.model_dump(exclude={"clear"}), "key": seal(config.key)}
         s.commit()
         return public(config)
 
 
 class Clip(BaseModel):
-    text: Korean
+    text: Text
     remote: bool = False
     male: bool = False
 
@@ -80,7 +82,7 @@ def sound(data: Clip):
             try:
                 r = httpx.post(
                     config.url + "/audio/speech",
-                    headers={"Authorization": "Bearer " + config.key},
+                    headers={"Authorization": "Bearer " + unseal(config.key)},
                     json={
                         "model": config.model,
                         "voice": config.voice,

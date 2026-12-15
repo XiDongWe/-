@@ -1,3 +1,4 @@
+import { currentTrack } from "./tracks";
 import { defineStore } from "pinia";
 export interface Quiz {
   question: string;
@@ -52,7 +53,14 @@ export interface Course {
     Part | "favorite" | "mistake",
     Record<
       number,
-      { rating: number; score: number; answers: number[]; on: boolean }
+      {
+        rating: number;
+        due?: string;
+        reviews?: number;
+        score: number;
+        answers: number[];
+        on: boolean;
+      }
     >
   >;
 }
@@ -79,10 +87,14 @@ export async function api(path: string, data?: object, method = "POST") {
       ? {
           method,
           body: JSON.stringify(data),
-          headers: { "Content-Type": "application/json", "X-Study": "1" },
+          headers: {
+            "Content-Type": "application/json",
+            "X-Study": "1",
+            "X-Track": currentTrack.value.code,
+          },
           keepalive: path.endsWith("actions"),
         }
-      : {},
+      : { headers: { "X-Track": currentTrack.value.code } },
   );
   if (!res.ok)
     throw Error(
@@ -95,6 +107,9 @@ export const useStudy = defineStore("study", {
   state: () => ({
     today: "",
     days: [] as Day[],
+    due: [] as { day: string; item: number; due: string }[],
+    writing: [0, 0],
+    nextDue: "",
     course: null as Course | null,
     library: [] as Course[],
     settings: {
@@ -114,6 +129,9 @@ export const useStudy = defineStore("study", {
       const home = await api("home");
       this.today = home.today;
       this.days = home.days;
+      this.due = home.due || [];
+      this.nextDue = home.nextDue || "";
+      this.writing = home.writing || [0, 0];
       this.course =
         this.days.at(-1)?.day === this.today
           ? await api("lessons/" + this.today)
