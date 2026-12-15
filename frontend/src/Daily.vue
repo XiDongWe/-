@@ -17,10 +17,12 @@ import RubyText from "./RubyText.vue";
 import Recorder from "./Recorder.vue";
 const p = defineProps<{
   compact?: boolean;
+  revision?: number;
+  startReview?: boolean;
   section?: number;
   history?: boolean;
 }>();
-const emit = defineEmits<{ open: [number] }>();
+const emit = defineEmits<{ open: [number]; review: [number] }>();
 const kinds = ["words", "grammar", "sentences"] as const;
 type Kind = (typeof kinds)[number];
 type Item = {
@@ -36,7 +38,27 @@ type Item = {
   repeat?: boolean;
   review?: { rating: number; reviews: number; due: string };
 };
+type Coach = {
+  source: "manual" | "local" | "ai";
+  focus: Kind;
+  action: string;
+  reason: string;
+  status: string;
+  minutes: number;
+  energy: string;
+  estimated: number;
+  reviews: number;
+  queue: Record<Kind, Record<string, string>>;
+  stats: {
+    days: number;
+    completion: number | null;
+    due: Record<Kind, number>;
+    tests: Record<string, number>;
+    mastered: Record<Kind, number | null>;
+  };
+};
 type Plan = Record<Kind, Item[]> & {
+  coach?: Coach;
   reviewed?: Partial<Record<Kind, Item[]>>;
   day: string;
   targets: Record<Kind, number>;
@@ -46,7 +68,7 @@ const due = ref<Record<Kind, Item[]>>({
   grammar: [],
   sentences: [],
 });
-const reviewing = ref(false),
+const reviewing = ref(!!p.startReview),
   reveal = ref(false);
 let revision = 0;
 async function updateDue() {
@@ -65,6 +87,75 @@ const plan = ref<Plan>(),
   saving = ref(false),
   error = ref(""),
   loading = ref(true);
+const advice = computed(() => plan.value?.coach);
+const testSummary = computed(() => {
+  const labels: Record<string, string> = {
+    listening: "听力",
+    dictation: "听写",
+    sentence: "句子拼写",
+    reading: "阅读",
+    grammar: "语法测验",
+  };
+  return Object.entries(advice.value?.stats?.tests || {})
+    .map(([k, n]) => labels[k] + " " + n + "%")
+    .join(" · ");
+});
+const editing = ref(false),
+  minutes = ref(30),
+  energy = ref("正常");
+const nameOf = (k: Kind) => names[kinds.indexOf(k)];
+const assignedOnly = ref(!!p.startReview);
+const assigned = (k: Kind) =>
+  due.value[k].filter(
+    (x) => x.review && advice.value?.queue?.[k]?.[x.uid] === x.review.due,
+  );
+const reviewList = computed(() =>
+  assignedOnly.value ? assigned(kind.value) : due.value[kind.value],
+);
+const priority = computed(() => {
+  const c = advice.value,
+    list = plan.value;
+  if (!c?.focus || !list) return;
+  const order = [c.focus, ...kinds.filter((k) => k !== c.focus)];
+  const review = order.find((k) => assigned(k).length > 0);
+  if (review)
+    return {
+      k: review,
+      review: true,
+      label: "复习" + nameOf(review) + " · " + assigned(review).length + " 条",
+    };
+  const k = order.find((k) => list[k].some((x) => !x.done));
+  if (k) return { k, review: false, label: "继续学" + nameOf(k) };
+});
+function startNext() {
+  const step = priority.value;
+  if (!step) return;
+  const n = kinds.indexOf(step.k) + 2;
+  if (step.review) emit("review", n);
+  else emit("open", n);
+}
+function editTime() {
+  minutes.value = advice.value?.minutes || s.settings.minutes;
+  energy.value = advice.value?.energy || "正常";
+  editing.value = !editing.value;
+}
+async function rebuild() {
+  if (saving.value) return;
+  saving.value = true;
+  try {
+    plan.value = await api("daily/plan", {
+      minutes: minutes.value,
+      energy: energy.value,
+    });
+    editing.value = false;
+    await updateDue();
+    warn("今日安排已更新，已完成内容保留");
+  } catch (e: any) {
+    warn(e.message);
+  } finally {
+    saving.value = false;
+  }
+}
 const query = ref(""),
   weak = ref(false),
   hidden = ref(false),
@@ -98,7 +189,7 @@ const matches = computed(() =>
   (browsing.value
     ? bank.value
     : reviewing.value
-      ? due.value[kind.value]
+      ? reviewList.value
       : active.value?.[kind.value] || []
   ).filter(
     (x) =>
@@ -163,6 +254,7 @@ watch(hidden, () => {
   reveal.value = false;
 });
 function switchMode() {
+  assignedOnly.value = false;
   reviewing.value = !reviewing.value;
   date.value = query.value = "";
   weak.value = reveal.value = false;
@@ -174,10 +266,18 @@ watch([date, query, weak, reviewing, sheet], () => {
 });
 let alive = true,
   timer: number;
+let loadId = 0;
+watch(
+  () => p.revision,
+  () => {
+    if (!saving.value) void load();
+  },
+);
 async function load() {
+  const id = ++loadId;
   try {
     const result: Plan = await api("daily", {});
-    if (!alive) return;
+    if (!alive || id !== loadId) return;
     plan.value = result;
     await updateDue();
     if (!p.compact)
@@ -193,7 +293,11 @@ async function load() {
 }
 function adjust() {
   if (!plan.value) return;
-  targets.value = { ...plan.value.targets };
+  targets.value = {
+    words: s.settings.words,
+    grammar: s.settings.grammar,
+    sentences: s.settings.sentences,
+  };
   modal.value?.showModal();
 }
 async function save() {
@@ -297,6 +401,79 @@ onUnmounted(() => {
     </p>
     <p v-else-if="loading && !plan" class="muted">正在准备清单…</p>
     <template v-if="plan">
+      <div
+        class="coach"
+        v-if="compact && advice && s.settings.planning !== 'fixed'"
+      >
+        <div class="between">
+          <b>{{
+            advice.source === "ai"
+              ? "AI 今日计划"
+              : advice.source === "manual"
+                ? "今天按手动数量学习"
+                : "本地学习计划"
+          }}</b>
+          <button class="quiet" :disabled="saving" @click="editTime">
+            {{ editing ? "取消" : "今天的状态" }}
+          </button>
+        </div>
+        <form class="checkin" v-if="editing" @submit.prevent="rebuild">
+          <label
+            >今天可用时间（分钟）<input
+              aria-label="今天可用时间"
+              v-model.number="minutes"
+              type="number"
+              min="5"
+              max="180"
+              required
+          /></label>
+          <label
+            >学习节奏<select v-model="energy">
+              <option>轻松</option>
+              <option>正常</option>
+              <option>专注</option>
+            </select></label
+          >
+          <small
+            >只调整今天，已学内容保留。{{
+              s.settings.planning === "ai" && s.settings.configured
+                ? "将请求 AI 一次。"
+                : "使用本地规划。"
+            }}</small
+          >
+          <button class="primary" :disabled="saving">
+            {{ saving ? "正在重排…" : "重新安排今天" }}
+          </button>
+        </form>
+        <template v-else-if="advice.focus">
+          <p class="coach-meta">
+            预计 {{ advice.estimated }} 分钟 · 重点{{ nameOf(advice.focus)
+            }}<span v-if="advice.reviews"> · 复习 {{ advice.reviews }} 条</span>
+          </p>
+          <p>{{ advice.action }}</p>
+          <details>
+            <summary>为什么这样安排</summary>
+            <p>{{ advice.reason }}</p>
+            <p>今天可用 {{ advice.minutes }} 分钟 · {{ advice.energy }}节奏</p>
+            <p v-if="testSummary">{{ testSummary }}</p>
+            <p v-if="advice.stats.days">
+              近 7 天有 {{ advice.stats.days }} 天清单 · 完成
+              {{ advice.stats.completion }}%
+            </p>
+            <p v-else>暂无前 7 天清单，先按目标试学。</p>
+            <span v-for="(k, i) in kinds"
+              ><small v-if="advice.stats.mastered[k] != null"
+                >{{ names[i] }}掌握 {{ advice.stats.mastered[k] }}%　</small
+              ></span
+            >
+            <p v-if="advice.status">{{ advice.status }}，已用本地规则安排。</p>
+          </details>
+          <button v-if="priority" class="primary" @click="startNext">
+            {{ priority.label }}<ChevronRight />
+          </button>
+          <strong v-else>今日计划已完成</strong>
+        </template>
+      </div>
       <div v-if="compact" class="tiles">
         <button
           v-for="(k, i) in kinds"
@@ -354,7 +531,7 @@ onUnmounted(() => {
           >
           <label><input type="checkbox" v-model="hidden" /> 隐藏释义</label>
           <span v-if="reviewing" class="muted"
-            >剩余 {{ due[kind].length }} 条 · 最早到期优先</span
+            >剩余 {{ reviewList.length }} 条 · 最早到期优先</span
           >
           <template v-else-if="browsing">
             <span class="muted">{{
@@ -467,8 +644,10 @@ onUnmounted(() => {
             }}
           </button>
         </div>
-        <p class="muted" v-if="reviewing && !due[kind].length">
-          当前没有到期内容。可以返回今日清单继续学习。
+        <p class="muted" v-if="reviewing && !reviewList.length">
+          {{
+            assignedOnly ? "计划内的本组复习已完成。" : "当前没有到期内容。"
+          }}可以返回今日清单继续学习。
         </p>
         <p class="muted" v-else-if="!rows.length && !bankLoading">
           当前没有匹配的条目。
@@ -548,7 +727,7 @@ onUnmounted(() => {
             :max="[40, 10, 30][i]"
         /></label>
         <p class="muted">
-          从今天起生效，已学项目会保留。优先使用当前路线，数量不足时从同语种其他等级补充，用完后安排复习。已保存的主题课保持原样。
+          今日按此数量学习，已学项目保留。自适应模式下，这些数量从明天起作为上限。优先使用当前路线，数量不足时从同语种其他等级补充，用完后安排复习。已保存的主题课保持原样。
         </p>
         <button class="primary" :disabled="saving">保存并调整今天</button>
       </form>
@@ -556,6 +735,53 @@ onUnmounted(() => {
   </section>
 </template>
 <style scoped>
+.coach {
+  display: grid;
+  gap: 8px;
+  border-radius: 14px;
+  background: var(--tint);
+  padding: 12px 15px;
+  font-size: 14px;
+  line-height: 1.55;
+}
+.coach p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.coach summary {
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--sub);
+}
+.coach-meta,
+.coach b {
+  color: var(--blue);
+  font-weight: 650;
+}
+.coach .quiet {
+  padding: 3px 0;
+  font-size: 13px;
+}
+.coach .primary {
+  justify-content: center;
+  padding: 8px;
+}
+.checkin {
+  display: grid;
+  grid-template-columns: 1.65fr 1fr;
+  gap: 10px;
+}
+.checkin input,
+.checkin select {
+  width: 100%;
+  margin-top: 4px;
+  min-width: 0;
+}
+.checkin small,
+.checkin button {
+  grid-column: 1/-1;
+}
+
 .ai-note {
   white-space: pre-wrap;
   line-height: 1.8;

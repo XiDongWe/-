@@ -66,7 +66,7 @@ def generate(
     context = {
         "学习路线": direction,
         "配置": settings.model_dump(
-            exclude={"url", "model", "automatic", "call_limit"}
+            exclude={"url", "model", "automatic", "call_limit", "planning"}
         ),
         "课次": len(history) + 1,
         "阶段": STAGES[min(len(history) // 30, 2)],
@@ -82,6 +82,7 @@ def generate(
             + (practice or {}).get("weak", [])
         )[-40:],
         "近期成绩": recent,
+        "今日训练重点": (practice or {}).get("focus", {}),
         "调整": adjust,
         "关联内容": {k: v for k, v in old.items() if k != module} if old else {},
         "生成模块": module,

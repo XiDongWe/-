@@ -17,7 +17,8 @@ from .protection import seal, unseal
 from .db import Preference, Explanation
 from .review import now, schedule, clean
 from .speech import router
-from . import cards, daily, kana, meter
+from . import cards, daily, kana, meter, planner
+import httpx
 
 
 @asynccontextmanager
@@ -189,6 +190,58 @@ def daily_list(s=Depends(session)):
     return dict(day=row.day, **row.data)
 
 
+@app.post("/api/daily/plan")
+def coach(check: planner.CheckIn, s=Depends(session)):
+    day = today()
+    cfg, key = plan(s)
+    row = daily.generate(s, day, cfg)
+    old = row.data.get("coach")
+    if cfg.planning == "fixed" or (
+        old
+        and not check.minutes
+        and not (old.get("status") == "未配置 AI" and key and cfg.planning == "ai")
+    ):
+        return dict(day=day, **row.data)
+    stats = planner.snapshot(s, day)
+    advice = planner.suggest(cfg, stats, check)
+    status = ""
+    source = "local"
+    if cfg.planning == "ai":
+        if not key:
+            status = "未配置 AI"
+        else:
+            try:
+                advice = planner.ask(
+                    s, cfg, key, day, stats, check, label(s.info["track"])
+                )
+                source = "ai"
+            except HTTPException as exc:
+                if exc.status_code == 409:
+                    status = "今日已请求规划"
+                elif exc.status_code == 429:
+                    status = "今日请求已达上限"
+                else:
+                    raise
+            except (
+                httpx.HTTPError,
+                httpx.InvalidURL,
+                ValueError,
+                TypeError,
+                KeyError,
+                IndexError,
+            ):
+                status = "AI 暂不可用"
+    s.expire_all()
+    if day != today() or plan(s) != (cfg, key):
+        raise HTTPException(409, "日期或设置已更改，请重新打开。")
+    latest = row.data.get("coach")
+    if latest != old and (source != "ai" or (latest or {}).get("source") != "local"):
+        return dict(day=day, **row.data)
+    decision = planner.fit(cfg, check, stats, advice, source, status)
+    row = daily.generate(s, day, cfg, coach=decision)
+    return dict(day=day, **row.data)
+
+
 @app.put("/api/daily/targets")
 def change_targets(data: daily.Targets, s=Depends(session)):
     user = s.get(Profile, s.info["profile"])
@@ -196,7 +249,9 @@ def change_targets(data: daily.Targets, s=Depends(session)):
     if s.info["track"] == "ko" and not user.config:
         user.secret = seal(key)
     user.config = {**settings.model_dump(), **data.model_dump()}
-    row = daily.generate(s, today(), data)
+    row = daily.generate(
+        s, today(), data, coach=planner.manual(settings, data.model_dump())
+    )
     return dict(day=row.day, **row.data)
 
 
@@ -456,6 +511,22 @@ def build_course(data, s, automatic):
     if data.module != "all" and (not l or data.version != l.version):
         raise HTTPException(409, "请先打开今日课程并刷新。")
     c, key = plan(s)
+    saved_plan = s.scalar(
+        select(daily.Daily).filter_by(profile=s.info["profile"], day=day)
+    )
+    decision = saved_plan.data.get("coach") if saved_plan else None
+    effective = c
+    if (
+        decision
+        and decision["base"] == planner.baseline(c)
+        and decision["mode"] == c.planning
+    ):
+        effective = c.model_copy(
+            update={
+                **decision["targets"],
+                "minutes": decision.get("minutes", c.minutes),
+            }
+        )
     history = []
     for row in lessons(s):
         p = progress(s, row)
@@ -494,8 +565,12 @@ def build_course(data, s, automatic):
         record = meter.reserve(s, day, c.call_limit, "auto" if automatic else "course")
 
     record = None
+    if decision and decision.get("focus"):
+        practice["focus"] = {
+            k: decision[k] for k in ("focus", "action", "energy", "reviews")
+        }
     body = generate(
-        c,
+        effective,
         key,
         data,
         l.body if l else None,
@@ -508,6 +583,8 @@ def build_course(data, s, automatic):
     )
     version = l.version if l else None
     s.expire_all()
+    if saved_plan and saved_plan.data.get("coach") != decision:
+        raise HTTPException(409, "今日计划已更改，请按新计划生成。")
     if l and l.version != version:
         raise HTTPException(409, "课程已有变化，请刷新。")
     if today() != day or plan(s) != (c, key):

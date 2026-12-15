@@ -166,11 +166,27 @@ def due(s, day):
     }
 
 
-def generate(s, day, settings, refresh=False):
+def generate(s, day, settings, refresh=False, *, coach=None, reset=False):
     profile = s.info["profile"]
     row = s.scalar(select(Daily).filter_by(profile=profile, day=day))
     targets = {k: getattr(settings, k) for k in KINDS}
-    if row and not refresh and row.data["targets"] == targets:
+    if row and not reset and coach is None:
+        saved = row.data.get("coach")
+        if (
+            saved
+            and saved["base"] == targets
+            and saved["mode"] == getattr(settings, "planning", None)
+            and saved["budget"] == settings.minutes
+        ):
+            coach = saved
+    if coach:
+        targets = coach["targets"]
+    if (
+        row
+        and not refresh
+        and row.data["targets"] == targets
+        and row.data.get("coach") == coach
+    ):
         commit(s)
         return row
     seen = {}
@@ -187,6 +203,8 @@ def generate(s, day, settings, refresh=False):
         uid = identity(k, item["text"])
         banks[k].setdefault(uid, dict(**item, uid=uid))
     data = {"targets": targets}
+    if coach:
+        data["coach"] = coach
     if row and "reviewed" in row.data:
         data["reviewed"] = row.data["reviewed"]
     for k in KINDS:
@@ -210,7 +228,15 @@ def generate(s, day, settings, refresh=False):
     else:
         row = Daily(profile=profile, day=day, data=data)
         s.add(row)
-    commit(s)
+    try:
+        commit(s)
+    except HTTPException:
+        # Two tabs can open the same route at the start of a new day.
+        if refresh or coach or reset:
+            raise
+        row = s.scalar(select(Daily).filter_by(profile=profile, day=day))
+        if not row:
+            raise
     return row
 
 

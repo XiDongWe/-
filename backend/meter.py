@@ -16,16 +16,26 @@ def usage(s, day):
         calls=len(rows),
         tokens=sum(x.tokens or 0 for x in rows),
         unreported=sum(x.tokens is None for x in rows),
-        attempted=any(x.auto_key and x.profile == s.info["profile"] for x in rows),
+        attempted=any(
+            x.purpose == "auto" and x.profile == s.info["profile"] for x in rows
+        ),
     )
 
 
 def reserve(s, day, limit, purpose):
     pid = s.info["profile"]
-    auto = f"{day}/{pid}" if purpose == "auto" else None
+    auto = (
+        f"{day}/{pid}"
+        if purpose == "auto"
+        else (f"plan/{day}/{pid}" if purpose == "plan" else None)
+    )
     for _ in range(5):
         used = usage(s, day)
-        if auto and used["attempted"]:
+        if purpose == "plan" and s.scalar(
+            select(AIRequest.id).filter_by(auto_key=auto)
+        ):
+            raise HTTPException(409, "今天已请求过自动规划。")
+        if purpose == "auto" and used["attempted"]:
             raise HTTPException(409, "今天已尝试自动出课，可手动生成。")
         if used["calls"] >= limit:
             raise HTTPException(429, "今日 AI 请求已达上限，可继续离线学习。")

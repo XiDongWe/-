@@ -177,7 +177,15 @@ try {
   await switchTo("日语", "N1", "日语 · JLPT N1");
   await p.locator(".now strong").getByText("休館").waitFor();
   await p.locator(".now rt").getByText("きゅうかん").waitFor();
+  await btn("今天的状态").waitFor();
   await snap("japanese");
+  await btn("今天的状态").click();
+  await p.getByLabel("今天可用时间", { exact: true }).fill("10");
+  await p.locator(".checkin select").selectOption("轻松");
+  await btn("重新安排今天").click();
+  await p.locator(".coach summary").click();
+  await p.getByText(/今天可用 10 分钟/).waitFor();
+  await snap("coach");
   await btn("调整数量").click();
   await popup.getByLabel("每日单词").fill("30");
   await popup.getByLabel("每日语法").fill("3");

@@ -335,7 +335,24 @@ async function autoCourse() {
   const id = ++autoSeq;
   autoStatus.value = "";
   const prefs = s.settings;
-  if (!desktop || s.current || !prefs.automatic) return;
+  if (!desktop) return;
+  const code = currentTrack.value.code;
+  if (prefs.planning !== "fixed") {
+    autoStatus.value = "正在安排今天的学习…";
+    try {
+      await api("daily/plan", {});
+      if (id !== autoSeq || code !== currentTrack.value.code) return;
+      dailyVersion.value++;
+      autoStatus.value = "";
+      const info = await api("settings");
+      if (id !== autoSeq || code !== currentTrack.value.code) return;
+      prefs.usage = info.usage;
+    } catch (e: any) {
+      if (id === autoSeq) autoStatus.value = e.message;
+      return;
+    }
+  }
+  if (s.current || !prefs.automatic) return;
   if (!prefs.configured) {
     autoStatus.value = "未配置 AI，使用离线清单";
     return;
@@ -349,7 +366,6 @@ async function autoCourse() {
     return;
   }
   autoStatus.value = "正在准备 AI 课程，可先学习离线内容…";
-  const code = currentTrack.value.code;
   try {
     const result = await api("auto", {});
     if (id !== autoSeq || code !== currentTrack.value.code) return;
@@ -360,8 +376,8 @@ async function autoCourse() {
       if (page.value === 0 && !detail.value) {
         Object.assign(s, home);
         preview.value = undefined;
-        dailyVersion.value++;
       }
+      dailyVersion.value++;
       warn("AI 新课已保存，回到首页即可查看");
     }
   } catch (e: any) {
@@ -458,6 +474,7 @@ async function cardSummary() {
     cardWeak.value = 0;
   }
 }
+const dueStart = ref(false);
 function go(n: number, group = "全部") {
   if (n === 10) cardFilter.value = group;
   menu.value = false;
@@ -476,6 +493,7 @@ function go(n: number, group = "全部") {
       clear.value = ttsClear.value = false;
     }
     archive.value = false;
+    dueStart.value = group === "due";
     page.value = n;
     detail.value = false;
     top();
@@ -804,7 +822,9 @@ const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟
             </p>
             <Daily
               v-if="desktop"
-              :key="dailyVersion"
+              :key="currentTrack.code"
+              :revision="dailyVersion"
+              @review="go($event, 'due')"
               compact
               @open="go($event)"
               @plan="go(9)"
@@ -967,6 +987,8 @@ const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟
             v-if="desktop && page <= 4 && !archive"
             :key="page"
             :section="page"
+            :start-review="dueStart"
+            :revision="dailyVersion"
             @open="go($event)"
             @plan="go(9)"
           />
@@ -1157,6 +1179,23 @@ const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟
           </section>
           <section class="panel stack">
             <h2>学习计划 · {{ currentTrack.title }}</h2>
+            <label v-if="desktop"
+              >每日安排
+              <select v-model="form.planning">
+                <option value="ai">AI 自适应规划</option>
+                <option value="local">本地自适应规划</option>
+                <option value="fixed">固定学习量</option>
+              </select>
+            </label>
+            <p class="muted" v-if="desktop && form.planning !== 'fixed'">
+              下方数量是每日上限。按目标时长、近 7
+              天完成率、掌握情况和到期复习调整。首页可临时改今天的时间与精力。
+            </p>
+            <p class="muted" v-if="desktop && form.planning === 'ai'">
+              配置密钥后，每条路线每天首次进入时自动请求一次规划，发送学习目标、时间、各项统计和最多
+              10
+              条薄弱内容。手动重排另计一次。未配置或服务不可用时使用本地规划。自动生成主题课是独立开关。
+            </p>
             <button
               v-if="desktop"
               class="soft"
@@ -1206,8 +1245,8 @@ const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟
               >
             </div>
             <p v-if="desktop" class="muted">
-              保存后立即调整今日清单，已完成的项目会保留。每日单词 1–40 个、语法
-              1–10 个、句子 1–30 句。已保存的主题课不变，新 AI 课按新数量生成。
+              已完成项目会保留。每日单词 1–40 个、语法 1–10 个、句子 1–30
+              句。已保存的主题课不变，新 AI 课按今日计划生成。
             </p>
             <label>学习目标<input required v-model="form.goal" /></label>
           </section>
