@@ -27,6 +27,7 @@ onMounted(() => modal.value?.showModal());
 <template>
   <dialog
     class="picker"
+    :data-scene="selected.lang"
     ref="modal"
     aria-label="选择学习路线"
     @click.self="emit('close')"
@@ -40,12 +41,12 @@ onMounted(() => modal.value?.showModal());
       <div class="languages">
         <button
           v-for="(name, k) in names"
+          :data-scene="k"
           :aria-label="name"
           :aria-pressed="selected.lang === k"
           @click="language(k)"
         >
-          <strong>{{ icons[k] }}</strong
-          >{{ name }}
+          <strong>{{ icons[k] }}</strong>{{ name }}
         </button>
       </div>
       <section v-for="exam in [false, true]">

@@ -83,7 +83,12 @@ interface Day {
   attempts: number;
   correct: number;
 }
-export async function api(path: string, data?: object, method = "POST") {
+export async function api(
+  path: string,
+  data?: object,
+  method = "POST",
+  track = currentTrack.value.code,
+) {
   if (window.HaruDevice) {
     const { deviceApi } = await import("./device");
     return deviceApi(path, data, method);
@@ -97,11 +102,11 @@ export async function api(path: string, data?: object, method = "POST") {
           headers: {
             "Content-Type": "application/json",
             "X-Study": "1",
-            "X-Track": currentTrack.value.code,
+            "X-Track": track,
           },
           keepalive: path.endsWith("actions"),
         }
-      : { headers: { "X-Track": currentTrack.value.code } },
+      : { headers: { "X-Track": track } },
   );
   if (!res.ok)
     throw Error(
@@ -109,6 +114,22 @@ export async function api(path: string, data?: object, method = "POST") {
         "服务暂时不可用，请稍后重试",
     );
   return res.json();
+}
+export async function homeData(code = currentTrack.value.code) {
+  const get = (path: string) => api(path, undefined, "GET", code);
+  const home = await get("home");
+  const course =
+    home.days.at(-1)?.day === home.today
+      ? await get("lessons/" + home.today)
+      : null;
+  return {
+    today: home.today,
+    days: home.days,
+    due: home.due || [],
+    nextDue: home.nextDue || "",
+    writing: home.writing || [0, 0],
+    course,
+  };
 }
 export const useStudy = defineStore("study", {
   state: () => ({
@@ -133,16 +154,7 @@ export const useStudy = defineStore("study", {
   getters: { current: (s) => (s.course?.day === s.today ? s.course : null) },
   actions: {
     async home() {
-      const home = await api("home");
-      this.today = home.today;
-      this.days = home.days;
-      this.due = home.due || [];
-      this.nextDue = home.nextDue || "";
-      this.writing = home.writing || [0, 0];
-      this.course =
-        this.days.at(-1)?.day === this.today
-          ? await api("lessons/" + this.today)
-          : null;
+      Object.assign(this, await homeData());
     },
     async load() {
       this.settings = await api("settings");

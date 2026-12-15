@@ -1,5 +1,12 @@
 <script setup lang="ts">
-import { computed, ref, onMounted, defineAsyncComponent, watch } from "vue";
+import {
+  nextTick,
+  computed,
+  ref,
+  onMounted,
+  defineAsyncComponent,
+  watch,
+} from "vue";
 import {
   Layers,
   AudioLines,
@@ -31,7 +38,7 @@ import {
   Sparkles,
   CalendarCheck,
 } from "lucide-vue-next";
-import { api, useStudy, type Course, type Part } from "./store";
+import { homeData, api, useStudy, type Course, type Part } from "./store";
 import {
   play,
   playing,
@@ -116,19 +123,67 @@ function finishPractice() {
 import TrackPicker from "./TrackPicker.vue";
 import { currentTrack, choices, desktop, greetings } from "./tracks";
 import { update as refreshVoices } from "./player";
-const picking = ref(false);
+const picking = ref(false),
+  switching = ref(false);
+const scenery = import.meta.glob("./{en,ja,ko}.webp", {
+  eager: true,
+  import: "default",
+  query: "?url",
+}) as Record<string, string>;
+async function preload(lang: string) {
+  const image = new Image();
+  image.src = scenery["./" + lang + ".webp"];
+  await image.decode().catch(() => {});
+}
+
 async function changeTrack(code: string) {
   if (code === currentTrack.value.code) {
     picking.value = false;
     return;
   }
-  picking.value = false;
+  const target = choices.value.find((t) => t.code === code);
+  if (!target || busy.value) return;
+  switching.value = true;
   await run(async () => {
     stop();
     await flush();
+    const get = (path: string) => api(path, undefined, "GET", code);
+    const [home, settings, cards, lessons] = await Promise.all([
+      homeData(code),
+      get("settings"),
+      get("cards"),
+      get("offline"),
+      preload(target.lang),
+    ]);
     await api("tracks/" + code, {}, "PUT");
-    location.reload();
+    notice.value = "";
+    picking.value = false;
+    await nextTick();
+
+    page.value = 0;
+    detail.value = false;
+    menu.value = false;
+    key.value = ttsKey.value = topic.value = "";
+    clear.value = ttsClear.value = false;
+    currentTrack.value = target;
+    Object.assign(s, home, { settings, library: [] });
+    month.value = s.today.slice(0, 7);
+    form.value = { ...settings };
+    catalog.value = lessons;
+    preview.value = home.course
+      ? undefined
+      : catalog.value.find((x) => x.available);
+    setCards(cards);
+    refreshVoices();
+    if (
+      !["auto", "male", "remote"].includes(voice.value) &&
+      !voices.value.some((v) => v.voiceURI === voice.value)
+    )
+      voice.value = "auto";
+    await nextTick();
+    top();
   });
+  switching.value = false;
 }
 import Practice from "./Practice.vue";
 import Lesson from "./Lesson.vue";
@@ -172,6 +227,12 @@ const form = ref({ ...s.settings });
 const course = computed(() => s.course || preview.value);
 const completed = (c: Course, k: Part) => Object.keys(c.state[k]).length;
 const size = (c: Course, k: Part) => (k === "reading" ? 1 : c[k].length);
+const nextTask = computed(() => {
+  const c = course.value;
+  return c
+    ? (Object.keys(labels) as Part[]).find((k) => completed(c, k) < size(c, k))
+    : undefined;
+});
 const pct = computed(() => {
   const c = course.value;
   if (!c) return 0;
@@ -331,15 +392,16 @@ const dueCards = computed(
 );
 const cardWeak = ref(0),
   cardNew = ref(0);
+function setCards(all: { review: { due?: string; rating?: number } }[]) {
+  cardDates.value = all.flatMap((c) => (c.review.due ? [c.review.due] : []));
+  cardNew.value = all.filter((c) => !c.review.rating).length;
+  cardWeak.value = all.filter((c) => (c.review.rating || 4) < 3).length;
+  cardClock.value = Date.now();
+}
 async function cardSummary() {
   if (!desktop) return;
   try {
-    const all: { review: { due?: string; rating?: number } }[] =
-      await api("cards");
-    cardDates.value = all.flatMap((c) => (c.review.due ? [c.review.due] : []));
-    cardNew.value = all.filter((c) => !c.review.rating).length;
-    cardWeak.value = all.filter((c) => (c.review.rating || 4) < 3).length;
-    cardClock.value = Date.now();
+    setCards(await api("cards"));
   } catch {
     cardDates.value = [];
     cardWeak.value = 0;
@@ -512,7 +574,7 @@ const initial = computed<Part>(() =>
 const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟");
 </script>
 <template>
-  <div class="app" :class="{ dark }">
+  <div class="app" :class="{ dark }" :data-scene="currentTrack.lang">
     <ListeningRoom
       v-if="room"
       :courses="catalog"
@@ -533,13 +595,14 @@ const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟
       <div class="brand">
         <i><AudioLines /></i>Haru
       </div>
-      <nav>
+      <nav :aria-disabled="busy">
         <template v-for="([name, icon], n) in nav">
           <div v-if="n === 2 || n === 7" class="groupname">
             {{ n === 2 ? "学习资料" : "学习管理" }}
           </div>
           <button
             v-if="n !== 10"
+            :disabled="busy"
             @click="go(n)"
             :class="{ active: page === n }"
           >
@@ -547,6 +610,7 @@ const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟
           </button>
           <button
             v-if="n === 2 && desktop"
+            :disabled="busy"
             @click="go(10)"
             :class="{ active: page === 10 }"
           >
@@ -569,16 +633,7 @@ const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟
         }}<button title="服务设置" @click="go(9)"><Settings2 /></button>
       </div>
     </aside>
-    <main :class="{ skyline: page === 0 && !detail }">
-      <div v-if="page === 0 && !detail" class="atmosphere" aria-hidden="true">
-        <div class="flock">
-          <svg v-for="n in 3" :key="n" viewBox="0 0 36 16" fill="currentColor">
-            <path
-              d="M0 3 Q10 2 18 10 Q25 1 36 0 Q26 3 19 13 L18 16 16 12 Q10 6 0 3"
-            />
-          </svg>
-        </div>
-      </div>
+    <main :key="currentTrack.code" :class="{ skyline: page === 0 && !detail }">
       <header>
         <button class="hamb" @click="menu = true"><Menu /></button>
         <div v-if="page === 0 && !detail && ready" class="date-line">
@@ -691,7 +746,7 @@ const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟
           <div class="rail">
             <section class="panel daily">
               <div class="between">
-                <h2>今日进度</h2>
+                <h2>今日任务</h2>
                 <button class="quiet" @click="go(1)">
                   课程详情<ChevronRight />
                 </button>
@@ -706,14 +761,18 @@ const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟
               </div>
               <button
                 class="task"
+                :class="{
+                  recommended: nextTask === k,
+                  done: course && completed(course, k) === size(course, k),
+                }"
                 v-for="(name, k) in labels"
                 @click="course ? begin(course, k) : go(1)"
               >
                 <i :class="k"
                   ><Languages v-if="k === 'words'" /><BookOpenText
                     v-else-if="k === 'grammar'" /><BookOpen v-else /></i
-                >{{ name
-                }}<span
+                >{{ name }}<small v-if="nextTask === k">下一项</small
+                ><span
                   >{{ course ? completed(course, k) : 0 }} /
                   {{
                     course
@@ -722,7 +781,9 @@ const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟
                         ? 1
                         : s.settings[k]
                   }}</span
-                ><ChevronRight />
+                ><Check
+                  v-if="course && completed(course, k) === size(course, k)"
+                /><ChevronRight v-else />
               </button>
               <div v-if="desktop" class="quick-practice">
                 <button v-if="course" class="soft" @click="practice('today')">
@@ -1094,7 +1155,7 @@ const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟
         }}
       </button>
     </footer>
-    <div class="toast" v-if="notice || busy">
+    <div class="toast" v-if="notice || (busy && !switching)">
       {{ notice || "正在处理，请稍候…" }}
     </div>
     <button

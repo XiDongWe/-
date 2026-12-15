@@ -38,17 +38,19 @@ try {
     "ㅄ",
   ]);
   await p.keyboard.press("Escape");
-  const motion = () =>
-    p
-      .locator(".atmosphere")
-      .evaluate((el) =>
-        el.getAnimations({ subtree: true }).map((a) => a.animationName),
-      );
-  assert.ok((await motion()).some((name) => name.startsWith("glide")));
-  assert.ok((await motion()).includes("drift"));
-  await p.emulateMedia({ reducedMotion: "reduce" });
-  assert.deepEqual(await motion(), []);
-  await p.emulateMedia({ reducedMotion: "no-preference" });
+  async function staticScene(lang) {
+    const hero = p.locator("main.skyline");
+    await hero.waitFor();
+    const scene = await hero.evaluate((el) => ({
+      bg: getComputedStyle(el, "::before").backgroundImage,
+      animations: el
+        .getAnimations({ subtree: true })
+        .filter((x) => x.effect.getTiming().iterations === Infinity).length,
+    }));
+    assert.ok(scene.bg.includes("/" + lang + "-"));
+    assert.equal(scene.animations, 0);
+  }
+  await staticScene("ko");
   await p.getByTitle("深色模式").click();
   await p.waitForTimeout(200);
   await snap("night");
@@ -151,16 +153,33 @@ try {
   await btn("保存设置").click();
   await p.getByText("设置已保存").waitFor();
   async function switchTo(language, level, title) {
+    await p.evaluate(() => {
+      window.haruSceneTest = true;
+    });
     await btn("切换语言和等级").click();
     await btn(language).click();
     await btn(level).click();
-    if (level === "N1") await snap("routes");
+    if (level === "N1") {
+      await p.waitForTimeout(300);
+      await snap("routes");
+    }
     await btn("进入" + title).click();
     await p.locator(".lang").filter({ hasText: title }).waitFor();
+    await p.waitForTimeout(650);
+    assert.equal(await p.evaluate(() => window.haruSceneTest), true);
+    assert.equal(
+      await p.locator(".app").getAttribute("data-scene"),
+      { 日语: "ja", 英语: "en", 韩语: "ko" }[language],
+    );
+    await staticScene({ 日语: "ja", 英语: "en", 韩语: "ko" }[language]);
+    if (language === "英语") await snap("english");
   }
   await switchTo("日语", "N1", "日语 · JLPT N1");
   await p.locator(".now strong").getByText("休館").waitFor();
   await snap("japanese");
+  await p.emulateMedia({ reducedMotion: "reduce" });
+  await staticScene("ja");
+  await p.emulateMedia({ reducedMotion: "no-preference" });
   await btn("听读练习室").click();
   await popup.locator(".topics button").first().waitFor();
   assert.equal(await popup.locator(".topics button").count(), 16);

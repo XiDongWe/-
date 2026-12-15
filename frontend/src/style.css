@@ -256,8 +256,8 @@ header h1 {
   width: 34px;
   height: 34px;
   border-radius: 50%;
-  background: #e6f7ff;
-  color: #126fa9;
+  background: var(--tint);
+  color: var(--blue);
   font-weight: bold;
 }
 .wrap {
@@ -328,7 +328,7 @@ header h1 {
 }
 .primary,
 .soft {
-  background: #1178c1;
+  background: var(--accent);
   color: white;
   border-radius: 9px;
   gap: 7px;
@@ -339,7 +339,7 @@ header h1 {
 .primary:hover,
 .round:hover {
   color: white;
-  background: #085e9f;
+  background: var(--deep);
 }
 .big {
   padding: 12px 21px;
@@ -494,21 +494,21 @@ body:has(.phonics[open]) {
   padding-right: 12px;
 }
 .transport .round {
-  color: #145788;
+  color: var(--deep);
   background: white;
   width: 60px;
   height: 60px;
   box-shadow: 0 5px 18px #14365436;
 }
 .transport .round:hover {
-  background: #e2f5ff;
+  background: var(--pale);
 }
 .transport button:not(.round):hover {
-  color: #c7eeff;
+  color: white;
 }
 .round {
   color: white;
-  background: #127ac6;
+  background: var(--accent);
   width: 55px;
   height: 55px;
   border-radius: 50%;
@@ -534,7 +534,7 @@ body:has(.phonics[open]) {
   border-color: #ffffffaa;
 }
 .controls input:checked {
-  background: #1079bc;
+  background: var(--accent);
 }
 .controls label {
   gap: 6px;
@@ -557,8 +557,8 @@ input[type="checkbox"] {
 }
 input[type="checkbox"]:checked,
 input:indeterminate {
-  background: #1375bc;
-  border-color: #1375bc;
+  background: var(--accent);
+  border-color: var(--accent);
 }
 input:checked:after,
 input:indeterminate:after {
@@ -657,8 +657,8 @@ input:indeterminate:after {
   border-radius: 50%;
 }
 .speak:hover {
-  background: #c7eafd;
-  color: #086aa9;
+  background: var(--tint);
+  color: var(--blue);
 }
 .rail,
 .stack,
@@ -1255,145 +1255,6 @@ footer {
   height: var(--sky-height);
   z-index: -1;
   pointer-events: none;
-  background:
-    linear-gradient(0deg, var(--bg), transparent 29%),
-    linear-gradient(90deg, #effaff52, transparent 48%),
-    url("./sky.webp") var(--sky-x) top / var(--sky-width) 100% no-repeat,
-    #b3d5ef;
-}
-.atmosphere {
-  position: absolute;
-  inset: 0 0 auto;
-  height: var(--sky-height);
-  overflow: hidden;
-  pointer-events: none;
-  z-index: -1;
-}
-.atmosphere::before {
-  content: "";
-  position: absolute;
-  inset: 43% -22% 18%;
-  background:
-    radial-gradient(ellipse 15% 20% at 43% 45%, #fff9, transparent),
-    radial-gradient(ellipse 12% 15% at 55% 61%, #fffc, transparent),
-    radial-gradient(ellipse 14% 24% at 64% 78%, #fffa, transparent),
-    radial-gradient(ellipse 13% 10% at 74% 56%, #ffffff94, transparent);
-  animation: drift 24s ease-in-out infinite alternate;
-}
-.flock {
-  position: absolute;
-  top: 34%;
-  left: 46%;
-  width: 56px;
-  height: 26px;
-  color: #2c4866;
-  animation: glide 27s linear -9s infinite;
-}
-.flock svg {
-  position: absolute;
-  width: 15px;
-  height: 9px;
-  transform-origin: bottom center;
-  animation: wing 3.6s ease-in-out infinite;
-}
-.flock svg:nth-child(2) {
-  left: 25px;
-  top: 11px;
-  width: 10px;
-  animation-delay: -1.5s;
-}
-.flock svg:last-child {
-  left: 42px;
-  top: 4px;
-  width: 8px;
-  animation-delay: -2.1s;
-}
-@keyframes drift {
-  from {
-    transform: translate3d(-9%, 3%, 0);
-    opacity: 0.48;
-  }
-  to {
-    transform: translate3d(10%, -6%, 0);
-    opacity: 0.86;
-  }
-}
-@keyframes glide {
-  0% {
-    transform: translate3d(14vw, 16px, 0);
-    opacity: 0;
-  }
-  10%,
-  64% {
-    opacity: 0.74;
-  }
-  42% {
-    transform: translate3d(0, -6px, 0);
-  }
-  80%,
-  100% {
-    transform: translate3d(-13vw, 9px, 0);
-    opacity: 0;
-  }
-}
-@keyframes wing {
-  0%,
-  20%,
-  40%,
-  100% {
-    transform: scaleY(0.95);
-  }
-  10%,
-  30% {
-    transform: scaleY(0.26);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .flock,
-  .flock svg,
-  .atmosphere::before {
-    animation: none;
-  }
-}
-.dark .atmosphere {
-  opacity: 0.32;
-}
-@media (min-width: 826px) and (max-width: 1460px) {
-  .flock {
-    left: 54%;
-    animation-name: glide-small;
-  }
-}
-@media (max-width: 825px) {
-  .flock {
-    top: 26%;
-    left: 44%;
-    scale: 0.7;
-  }
-}
-@media (max-width: 480px) {
-  .flock {
-    left: 47%;
-    top: 33%;
-    animation-name: glide-small;
-  }
-}
-@keyframes glide-small {
-  0%,
-  85%,
-  100% {
-    opacity: 0;
-  }
-  12%,
-  63% {
-    opacity: 0.72;
-  }
-  from {
-    transform: translate3d(6vw, 5px, 0);
-  }
-  to {
-    transform: translate3d(-7vw, -24px, 0);
-  }
 }
 .skyline header {
   background: transparent;
@@ -1421,13 +1282,6 @@ footer {
   color: #385e7a;
 }
 
-.dark .skyline::before {
-  background:
-    linear-gradient(0deg, var(--bg), transparent 30%),
-    linear-gradient(100deg, #122b4ef5, #173a6966 74%, #173964a8),
-    url("./sky.webp") var(--sky-x) top / var(--sky-width) 100% no-repeat,
-    linear-gradient(#11264c, #3672a2);
-}
 .dark .skyline header {
   background: transparent;
   border-color: #ffffff1c;
