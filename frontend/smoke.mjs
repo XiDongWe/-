@@ -184,8 +184,9 @@ try {
       return original.call(this).then(() => window.heard++);
     };
   });
+  await popup.getByLabel("跟读间隔").selectOption("0");
   await btn("从这里连播").click();
-  await p.waitForFunction(() => window.heard > 0);
+  await p.waitForFunction(() => window.heard >= 2);
   await btn("停止").click();
   await btn("选作今日预习").click();
   await p.locator(".now strong").getByText("合意").waitFor();
@@ -214,6 +215,64 @@ try {
     await popup.getByRole("button", { name: k, exact: true }).click();
   await btn("检查拼写").click();
   await popup.getByText("正确", { exact: true }).waitFor();
+  await btn("关闭练习").click();
+  await btn("分级词卡").click();
+  await p.getByText("分级词卡 · 33 词").waitFor();
+  await snap("deck");
+  await btn("导入词表").click();
+  await popup.getByLabel("粘贴词表").fill("하늘,天空\n약속,重复");
+  await btn("预览导入").click();
+  await popup.getByText(/跳过重复 1 个/).waitFor();
+  await btn("确认导入").click();
+  await p.locator(".rowbody").filter({ hasText: "하늘" }).waitFor();
+  await btn("开始练习").click();
+  await btn("翻看答案").click();
+  await btn("1 不认识").click();
+  await btn("再练薄弱词").click();
+  await btn("返回词卡").click();
+  await p.getByRole("button", { name: /^全部 34/ }).click();
+  await p.locator(".rowbody").first().click();
+  await p.keyboard.press("Space");
+  await btn("录音跟读").waitFor();
+  await p.locator(".toast").waitFor({ state: "hidden" });
+  await snap("flashcard");
+  await p.evaluate(() => {
+    window.haruTestContext = new AudioContext();
+    const ac = window.haruTestContext;
+    const tone = ac.createOscillator(),
+      out = ac.createMediaStreamDestination();
+    tone.connect(out);
+    tone.start();
+    window.testStream = out.stream;
+    Object.defineProperty(navigator.mediaDevices, "getUserMedia", {
+      value: async () => out.stream,
+    });
+  });
+  await btn("录音跟读").click();
+  await btn("开始录音").click();
+  await popup.getByText(/结束录音 · 1/).click();
+  await btn("示范 → 我的录音").click();
+  await p.waitForFunction(
+    () => document.querySelector(".rec audio")?.currentTime > 0,
+  );
+  assert.equal(
+    await p.evaluate(() => window.testStream.getTracks()[0].readyState),
+    "ended",
+  );
+  await btn("关闭跟读").click();
+  await p.keyboard.press("3");
+  await btn("查看词卡").click();
+  await p.getByLabel("练习模式").selectOption("听写");
+  await p.locator(".rowbody").first().click();
+  await p.getByPlaceholder("输入听到的单词").fill("약속");
+  await btn("检查拼写").click();
+  await p.getByText("回答正确").waitFor();
+  await btn("下一张").click();
+  await btn("查看词卡").click();
+  await p.getByLabel("练习模式").selectOption("选单词");
+  await p.locator(".rowbody").first().click();
+  await btn("약속").click();
+  await p.getByText("回答正确").waitFor();
   console.log("Browser OK");
 } finally {
   await browser.close();

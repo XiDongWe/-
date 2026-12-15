@@ -16,6 +16,7 @@ from .protection import seal, unseal
 from .db import Preference
 from .review import now, schedule, clean
 from .speech import router
+from . import cards
 
 
 @asynccontextmanager
@@ -56,6 +57,26 @@ def session(request: Request):
             select(Profile.id).filter_by(user_id=1, language_id=code)
         )
         yield s
+
+
+@app.get("/api/cards")
+def deck(s=Depends(session)):
+    return list(cards.collection(s).values())
+
+
+@app.post("/api/cards/import")
+def import_words(data: cards.Batch, s=Depends(session)):
+    return cards.batch(s, data)
+
+
+@app.post("/api/cards/remove")
+def remove_word(data: cards.Target, s=Depends(session)):
+    return cards.remove(s, data)
+
+
+@app.post("/api/cards/rate")
+def rate_word(data: cards.Rating, s=Depends(session)):
+    return cards.rate(s, data)
 
 
 @app.get("/api/tracks")

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, onMounted, defineAsyncComponent, watch } from "vue";
 import {
+  Layers,
   AudioLines,
   House,
   BookOpen,
@@ -133,6 +134,7 @@ import Practice from "./Practice.vue";
 import Lesson from "./Lesson.vue";
 import { guide, openGuide } from "./hangul";
 import Pronunciation from "./Pronunciation.vue";
+const Deck = defineAsyncComponent(() => import("./Deck.vue"));
 const Trend = defineAsyncComponent(() => import("./Trend.vue"));
 const s = useStudy();
 const nav = [
@@ -146,6 +148,7 @@ const nav = [
   ["学习记录", CalendarDays],
   ["数据统计", ChartNoAxesColumn],
   ["设置", Settings2],
+  ["分级词卡", Layers],
 ] as const;
 const labels = { words: "单词学习", grammar: "语法学习", reading: "短文阅读" };
 const page = ref(0),
@@ -509,8 +512,19 @@ const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟
           <div v-if="n === 2 || n === 7" class="groupname">
             {{ n === 2 ? "学习资料" : "学习管理" }}
           </div>
-          <button @click="go(n)" :class="{ active: page === n }">
+          <button
+            v-if="n !== 10"
+            @click="go(n)"
+            :class="{ active: page === n }"
+          >
             <component :is="icon" />{{ name }}
+          </button>
+          <button
+            v-if="n === 2 && desktop"
+            @click="go(10)"
+            :class="{ active: page === 10 }"
+          >
+            <Layers />分级词卡
           </button>
           <button
             v-if="n === 4 && currentTrack.lang === 'ko'"
@@ -738,7 +752,15 @@ const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟
             </section>
           </div>
         </div>
+        <Deck v-else-if="desktop && page === 10" />
         <div v-else-if="isLibrary">
+          <button
+            v-if="desktop && page === 2"
+            class="soft mb-4"
+            @click="go(10)"
+          >
+            <Layers />分级词卡与导入
+          </button>
           <button
             v-if="desktop && page === 6"
             class="soft mb-4"

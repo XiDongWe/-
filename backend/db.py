@@ -69,6 +69,16 @@ class Activity(Base):
     version: Mapped[int]
 
 
+class Flashcard(Base):
+    __tablename__ = "flashcards"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    profile: Mapped[int] = mapped_column(ForeignKey("language_profiles.id"))
+    token: Mapped[str]
+    content: Mapped[dict] = mapped_column(JSON, default=dict)
+    review: Mapped[dict] = mapped_column(JSON, default=dict)
+    __table_args__ = (UniqueConstraint("profile", "token"),)
+
+
 class Preference(Base):
     __tablename__ = "preferences"
     id: Mapped[int] = mapped_column(primary_key=True)

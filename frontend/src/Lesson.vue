@@ -11,6 +11,7 @@ import {
 import { type Course, type Part } from "./store";
 import { play, playing, stop, warn } from "./player";
 import { currentTrack, tokens } from "./tracks";
+import Recorder from "./Recorder.vue";
 import { openGuide } from "./hangul";
 const p = defineProps<{ c: Course; part: Part; i: number; busy: boolean }>();
 const emit = defineEmits<{
@@ -150,6 +151,7 @@ function lookup(t: string, d: Record<string, string>) {
         <button class="soft" @click="play([w.ko, w.example.ko])">
           单词 + 例句
         </button>
+        <Recorder v-if="!isMobile" :text="w.ko" />
       </div>
       <h3>常用搭配</h3>
       <p v-for="x in w.pairs">{{ x }}</p>

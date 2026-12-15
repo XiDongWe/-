@@ -10,6 +10,7 @@ import {
   Check,
 } from "lucide-vue-next";
 import type { OfflineCourse } from "./store";
+import Recorder from "./Recorder.vue";
 import { currentTrack, locales } from "./tracks";
 import { play, playing, stop, rate, repeat, notice } from "./player";
 const props = defineProps<{
@@ -203,6 +204,7 @@ onUnmounted(stop);
             </div>
           </div>
           <div class="between">
+            <Recorder v-if="rows[active]" :text="rows[active].ko" />
             <p class="muted">
               {{ notice || "勾选内容可集中跟读。自由练习不计入今日进度。" }}
             </p>

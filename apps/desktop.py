@@ -80,6 +80,7 @@ def launch():
                     )
                     == 22
                 )
+                assert len(json.load(urllib.request.urlopen(url + "api/cards"))) == 33
                 catalog = json.load(urllib.request.urlopen(url + "api/offline"))
                 assert len(catalog) == 18 and catalog[1]["words"][0]["ko"] == "빵"
                 request = urllib.request.Request(

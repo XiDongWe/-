@@ -4,6 +4,7 @@ import concurrent.futures, hashlib, time
 from pathlib import Path
 from backend.tracks import LESSONS
 from backend.extra import EXTRA
+from backend.vocab import PACKS, entries
 from gtts import gTTS
 import edge_tts
 
@@ -18,6 +19,7 @@ texts = {
     for line in body.splitlines()[1:]
     for i in (0, 4)
 }
+texts.update((code[:2], e["word"]) for code in PACKS for e in entries(code))
 texts.update([("ja", "こんにちは。"), ("en", "Hello.")])
 
 
