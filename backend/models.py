@@ -22,6 +22,8 @@ class Settings(BaseModel):
     words: int = Field(default=20, ge=1, le=40)
     grammar: int = Field(default=2, ge=1, le=10)
     sentences: int = Field(default=5, ge=1, le=30)
+    automatic: bool = False
+    call_limit: int = Field(default=10, ge=0, le=100)
     minutes: int = Field(default=50, ge=5, le=180)
 
     @field_validator("url")

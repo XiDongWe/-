@@ -142,6 +142,9 @@ export const useStudy = defineStore("study", {
     library: [] as Course[],
     settings: {
       configured: false,
+      automatic: false,
+      call_limit: 10,
+      usage: { calls: 0, tokens: 0, unreported: 0, attempted: false },
       words: 20,
       grammar: 2,
       sentences: 5,

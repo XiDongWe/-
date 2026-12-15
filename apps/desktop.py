@@ -83,6 +83,12 @@ def launch():
                     == 22
                 )
                 assert len(json.load(urllib.request.urlopen(url + "api/cards"))) == 33
+                daily_request = urllib.request.Request(
+                    url + "api/daily",
+                    data=b"{}",
+                    headers={"Content-Type": "application/json", "X-Study": "1"},
+                )
+                assert json.load(urllib.request.urlopen(daily_request))["sentences"]
                 kana_request = urllib.request.Request(
                     url + "api/kana",
                     data=json.dumps({"rows": [["学校", ""]]}).encode(),

@@ -25,6 +25,7 @@ const kinds = ["words", "grammar", "sentences"] as const;
 type Kind = (typeof kinds)[number];
 type Item = {
   uid: string;
+  generated?: boolean;
   text: string;
   reading?: string;
   meaning: string;
@@ -75,25 +76,76 @@ const active = computed(
   () => pastDays.value.find((h) => h.day === date.value) || plan.value,
 );
 const done = (a: Item[]) => a.filter((x) => x.done).length;
-const rows = computed(() =>
-  (reviewing.value
-    ? due.value[kind.value]
-    : active.value?.[kind.value] || []
+const bank = ref<Item[]>([]),
+  bankLoading = ref(false),
+  sheet = ref(0);
+const browsing = computed(
+  () => date.value === "bank" || date.value === "generated",
+);
+watch(date, async (d) => {
+  if (!browsing.value || bank.value.length || bankLoading.value) return;
+  bankLoading.value = true;
+  try {
+    bank.value = await api("bank/" + kind.value);
+  } catch (e: any) {
+    warn(e.message);
+    date.value = "";
+  } finally {
+    bankLoading.value = false;
+  }
+});
+const matches = computed(() =>
+  (browsing.value
+    ? bank.value
+    : reviewing.value
+      ? due.value[kind.value]
+      : active.value?.[kind.value] || []
   ).filter(
     (x) =>
-      (!weak.value || (x.review?.rating || 5) < 3) &&
+      (date.value !== "generated" || x.generated) &&
+      (browsing.value || !weak.value || (x.review?.rating || 5) < 3) &&
       [x.text, x.meaning, x.reading || "", x.source]
         .join(" ")
         .toLowerCase()
         .includes(query.value.trim().toLowerCase()),
   ),
 );
+const rows = computed(() =>
+  browsing.value
+    ? matches.value.slice(sheet.value * 25, (sheet.value + 1) * 25)
+    : matches.value,
+);
+watch([date, query], () => {
+  sheet.value = 0;
+  weak.value = false;
+});
 const current = computed(
   () =>
     rows.value.find((x) => x.uid === selected.value) ||
     (!date.value && rows.value.find((x) => !x.done)) ||
     rows.value[0],
 );
+const thinking = ref(false),
+  note = ref(""),
+  noteId = ref("");
+async function explain() {
+  const item = current.value;
+  if (!item || thinking.value) return;
+  if (noteId.value === item.uid && note.value) {
+    note.value = "";
+    return;
+  }
+  thinking.value = true;
+  try {
+    const data = await api("explain", { kind: kind.value, text: item.text });
+    note.value = data.answer;
+    noteId.value = item.uid;
+  } catch (e: any) {
+    warn(e.message);
+  } finally {
+    thinking.value = false;
+  }
+}
 const sound = (x: Item) =>
   kind.value === "grammar" && x.example ? x.example.ko : x.text;
 const group = computed(() =>
@@ -115,7 +167,7 @@ function switchMode() {
   date.value = query.value = "";
   weak.value = reveal.value = false;
 }
-watch([date, query, weak, reviewing], () => {
+watch([date, query, weak, reviewing, sheet], () => {
   stop();
   picked.value = [];
   selected.value = "";
@@ -227,7 +279,13 @@ onUnmounted(() => {
             ? "每日清单记录"
             : compact
               ? "今日清单"
-              : names[(section || 2) - 2] + " · " + (active?.day || "")
+              : names[(section || 2) - 2] +
+                " · " +
+                (browsing
+                  ? date === "bank"
+                    ? "全部题库"
+                    : "AI 课程库"
+                  : active?.day || "")
         }}
       </h2>
       <button v-if="!history" class="quiet" :disabled="!plan" @click="adjust">
@@ -286,14 +344,35 @@ onUnmounted(() => {
           </button>
           <select v-if="!reviewing" v-model="date" aria-label="学习日期">
             <option value="">今天</option>
+            <option value="bank">全部题库</option>
+            <option value="generated">AI 课程库</option>
             <option v-for="d in pastDays" :value="d.day">{{ d.day }}</option>
           </select>
           <input type="search" placeholder="搜索原文或释义" v-model="query" />
-          <label><input type="checkbox" v-model="weak" /> 薄弱项</label>
+          <label v-if="!browsing"
+            ><input type="checkbox" v-model="weak" /> 薄弱项</label
+          >
           <label><input type="checkbox" v-model="hidden" /> 隐藏释义</label>
           <span v-if="reviewing" class="muted"
             >剩余 {{ due[kind].length }} 条 · 最早到期优先</span
           >
+          <template v-else-if="browsing">
+            <span class="muted">{{
+              bankLoading
+                ? "读取中…"
+                : matches.length + " 条 · 第 " + (sheet + 1) + " 页"
+            }}</span>
+            <button class="soft" :disabled="sheet === 0" @click="sheet--">
+              上一页
+            </button>
+            <button
+              class="soft"
+              :disabled="(sheet + 1) * 25 >= matches.length"
+              @click="sheet++"
+            >
+              下一页
+            </button>
+          </template>
           <span v-else class="muted"
             >已学 {{ done(active[kind]) }} / {{ active[kind].length }}</span
           >
@@ -302,15 +381,30 @@ onUnmounted(() => {
           <div class="between">
             <small
               >{{ current.source }} {{ current.repeat ? " · 复习" : "" }}</small
-            ><button class="soft" @click="play([sound(current)], 1)">
-              <Volume2 />{{ kind === "grammar" ? "听例句" : "朗读" }}
-            </button>
+            >
+            <div class="tools">
+              <button class="soft" :disabled="thinking" @click="explain">
+                {{
+                  thinking
+                    ? "讲解中…"
+                    : note && noteId === current.uid
+                      ? "收起讲解"
+                      : "AI 讲解"
+                }}
+              </button>
+              <button class="soft" @click="play([sound(current)], 1)">
+                <Volume2 />{{ kind === "grammar" ? "听例句" : "朗读" }}
+              </button>
+            </div>
           </div>
           <h2 :lang="currentTrack.lang">
             <RubyText :text="current.text" :hint="current.reading" />
           </h2>
           <p v-if="currentTrack.lang !== 'ja' && current.reading" class="muted">
             {{ current.reading }}
+          </p>
+          <p v-if="note && noteId === current.uid" class="ai-note">
+            {{ note }}
           </p>
           <button v-if="hidden" class="soft" @click="reveal = !reveal">
             {{ reveal ? "收起释义" : "查看释义" }}
@@ -376,7 +470,9 @@ onUnmounted(() => {
         <p class="muted" v-if="reviewing && !due[kind].length">
           当前没有到期内容。可以返回今日清单继续学习。
         </p>
-        <p class="muted" v-else-if="!rows.length">当前没有匹配的条目。</p>
+        <p class="muted" v-else-if="!rows.length && !bankLoading">
+          当前没有匹配的条目。
+        </p>
         <div
           class="unit"
           v-for="x in rows"
@@ -411,11 +507,13 @@ onUnmounted(() => {
                 >{{ x.meaning }}</small
               ></span
             ><small>{{
-              x.done && x.review
-                ? ratings[x.review.rating - 1]
-                : x.repeat
-                  ? "复习"
-                  : "未学"
+              browsing
+                ? "浏览"
+                : x.done && x.review
+                  ? ratings[x.review.rating - 1]
+                  : x.repeat
+                    ? "复习"
+                    : "未学"
             }}</small
             ><Check v-if="x.done" /><ChevronRight v-else />
           </button>
@@ -458,6 +556,14 @@ onUnmounted(() => {
   </section>
 </template>
 <style scoped>
+.ai-note {
+  white-space: pre-wrap;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+  background: var(--tint);
+  padding: 14px;
+  border-radius: 12px;
+}
 .dailyset {
   display: grid;
   gap: 14px;

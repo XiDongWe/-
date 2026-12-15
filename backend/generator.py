@@ -3,6 +3,7 @@ from .tracks import label, TRACKS, LANGS
 import httpx
 from fastapi import HTTPException
 from pydantic import TypeAdapter
+from .review import clean
 from .models import Word, Grammar, Reading, Course
 
 SCHEMAS = {
@@ -18,7 +19,19 @@ STAGES = [
 ]
 
 
-def generate(settings, key, request, old, history, code="ko"):
+def generate(
+    settings,
+    key,
+    request,
+    old,
+    history,
+    code="ko",
+    *,
+    before,
+    after,
+    automatic=False,
+    practice=None,
+):
     if not key:
         raise HTTPException(409, "AI 未配置，请先在设置中保存 API Key。")
     lang, track, level = TRACKS[code]
@@ -34,6 +47,11 @@ def generate(settings, key, request, old, history, code="ko"):
     old_grammar = {g["name"] for c in history for g in c["grammar"]}
     old_lines = {l["ko"] for c in history for l in c["reading"]["lines"]}
     scores = [score for c in history for score in c.get("scores", [])]
+    if practice:
+        scores.extend(practice["scores"])
+        avoid.update(practice["words"])
+        old_grammar.update(practice["grammar"])
+        old_lines.update(practice["sentences"])
     recent = scores[-10:]
     avg = sum(recent) / len(recent) if recent else None
     adjust = (
@@ -47,17 +65,22 @@ def generate(settings, key, request, old, history, code="ko"):
     )
     context = {
         "学习路线": direction,
-        "配置": settings.model_dump(exclude={"url", "model"}),
+        "配置": settings.model_dump(
+            exclude={"url", "model", "automatic", "call_limit"}
+        ),
         "课次": len(history) + 1,
         "阶段": STAGES[min(len(history) // 30, 2)],
         "主题": old["topic"]
         if old
         else request.topic.strip() or "根据阶段选一个新的生活主题",
-        "已用主题": [c["topic"] for c in history],
-        "禁止重复的词": sorted(avoid),
-        "禁止重复的语法": sorted(old_grammar),
-        "禁止重复的句子": sorted(old_lines),
-        "薄弱点": [x for c in history for x in c.get("weak", [])][-60:],
+        "已用主题": [c["topic"] for c in history[-60:]],
+        "禁止重复的词": sorted(avoid)[-500:],
+        "禁止重复的语法": sorted(old_grammar)[-120:],
+        "禁止重复的句子": sorted(old_lines)[-100:],
+        "薄弱点": (
+            [x for c in history for x in c.get("weak", [])]
+            + (practice or {}).get("weak", [])
+        )[-40:],
         "近期成绩": recent,
         "调整": adjust,
         "关联内容": {k: v for k, v in old.items() if k != module} if old else {},
@@ -72,7 +95,8 @@ def generate(settings, key, request, old, history, code="ko"):
         {"role": "user", "content": json.dumps(context, ensure_ascii=False)},
     ]
     error = "课程格式或数量不符合要求"
-    for attempt in range(2):
+    for attempt in range(1 if automatic else 2):
+        before()
         try:
             response = httpx.post(
                 settings.url + "/chat/completions",
@@ -80,6 +104,7 @@ def generate(settings, key, request, old, history, code="ko"):
                 json={"model": settings.model, "messages": messages},
                 timeout=150,
             )
+            after(response)
             if response.status_code in (400, 401, 403, 404):
                 raise HTTPException(
                     502, f"服务返回 {response.status_code}，请检查地址、模型和密钥。"
@@ -117,6 +142,21 @@ def generate(settings, key, request, old, history, code="ko"):
                     or previous.intersection(lines)
                 ):
                     raise ValueError()
+            for part, texts, blocked in (
+                ("words", [w.ko for w in course.words], avoid),
+                ("grammar", [g.name for g in course.grammar], old_grammar),
+                (
+                    "reading",
+                    [line.ko for line in course.reading.lines],
+                    previous if module in ("all", "reading") else set(),
+                ),
+            ):
+                if module in ("all", part):
+                    terms = {clean(x) for x in texts}
+                    if len(terms) != len(texts) or terms.intersection(
+                        clean(x) for x in blocked
+                    ):
+                        raise ValueError()
             strings = (
                 [w.ko for w in course.words]
                 + [w.example.ko for w in course.words]
@@ -137,4 +177,6 @@ def generate(settings, key, request, old, history, code="ko"):
                     "content": error + "，请严格按 schema 和数量重新生成。",
                 }
             )
-    raise HTTPException(502, error + "，已重试一次。")
+    raise HTTPException(
+        502, error + ("，已保留离线清单。" if automatic else "，已重试一次。")
+    )

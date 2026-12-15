@@ -174,6 +174,7 @@ async function changeTrack(code: string) {
       ? undefined
       : catalog.value.find((x) => x.available);
     setCards(cards);
+    void autoCourse();
     refreshVoices();
     if (
       !["auto", "male", "remote"].includes(voice.value) &&
@@ -325,6 +326,54 @@ async function load() {
   else if (!s.days.length) preview.value = await api("starter");
   month.value = s.today.slice(0, 7);
   ready.value = true;
+  void autoCourse();
+}
+const autoStatus = ref("");
+const dailyVersion = ref(0);
+let autoSeq = 0;
+async function autoCourse() {
+  const id = ++autoSeq;
+  autoStatus.value = "";
+  const prefs = s.settings;
+  if (!desktop || s.current || !prefs.automatic) return;
+  if (!prefs.configured) {
+    autoStatus.value = "未配置 AI，使用离线清单";
+    return;
+  }
+  if (prefs.usage.attempted) {
+    autoStatus.value = "今天已尝试出课，继续离线学习或手动生成";
+    return;
+  }
+  if (prefs.usage.calls >= prefs.call_limit) {
+    autoStatus.value = "今日调用已达上限，使用离线清单";
+    return;
+  }
+  autoStatus.value = "正在准备 AI 课程，可先学习离线内容…";
+  const code = currentTrack.value.code;
+  try {
+    const result = await api("auto", {});
+    if (id !== autoSeq || code !== currentTrack.value.code) return;
+    autoStatus.value = "";
+    if (result.generated) {
+      const home = await homeData(code);
+      if (id !== autoSeq || code !== currentTrack.value.code) return;
+      if (page.value === 0 && !detail.value) {
+        Object.assign(s, home);
+        preview.value = undefined;
+        dailyVersion.value++;
+      }
+      warn("AI 新课已保存，回到首页即可查看");
+    }
+  } catch (e: any) {
+    if (id === autoSeq)
+      autoStatus.value = "自动出课未完成，离线清单可用。" + e.message;
+  } finally {
+    if (id === autoSeq && code === currentTrack.value.code) {
+      const updated = await api("settings").catch(() => null);
+      if (updated && id === autoSeq && code === currentTrack.value.code)
+        s.settings.usage = updated.usage;
+    }
+  }
 }
 onMounted(() => run(load));
 setInterval(async () => {
@@ -420,6 +469,7 @@ function go(n: number, group = "全部") {
     if (n === 0) await cardSummary();
     if (n >= 2 && n <= 6) s.library = await api("library");
     if (n === 9) {
+      if (desktop) s.settings = await api("settings");
       form.value = { ...s.settings };
       speech.value = await api("speech");
       key.value = ttsKey.value = "";
@@ -534,6 +584,7 @@ function save() {
     localStorage.speed = rate.value;
     if (desktop) await api("daily", {});
     warn("设置已保存");
+    void autoCourse();
   });
 }
 let seconds = 0,
@@ -748,7 +799,16 @@ const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟
             <button class="primary" @click="go(1)">选择主题并生成</button>
           </section>
           <div class="rail">
-            <Daily v-if="desktop" compact @open="go($event)" @plan="go(9)" />
+            <p v-if="autoStatus" class="muted" role="status">
+              {{ autoStatus }}
+            </p>
+            <Daily
+              v-if="desktop"
+              :key="dailyVersion"
+              compact
+              @open="go($event)"
+              @plan="go(9)"
+            />
             <section class="panel daily">
               <div class="between">
                 <h2>主题课进度</h2>
@@ -1170,6 +1230,31 @@ const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟
             <label
               ><input type="checkbox" v-model="clear" /> 清除 AI 密钥</label
             >
+            <template v-if="desktop">
+              <label
+                ><input type="checkbox" v-model="form.automatic" />
+                此路线每天自动生成一课</label
+              >
+              <label
+                >每日 AI 请求上限（所有路线合计）<input
+                  type="number"
+                  min="0"
+                  max="100"
+                  required
+                  v-model.number="form.call_limit"
+              /></label>
+              <p class="muted">
+                今日已请求 {{ s.settings.usage.calls }} 次 · 已报告
+                {{ s.settings.usage.tokens }} tokens，{{
+                  s.settings.usage.unreported
+                }}
+                次未报告。失败与重试也计次。设为 0
+                暂停新请求。上限不包含独立语音服务，实际费用以服务商账单为准。
+              </p>
+              <p class="muted">
+                开启并保存后，当天没有课程时立即尝试一次。以后进入此路线自动出课，失败可继续离线学习。出课会向服务商发送学习目标、历史内容、薄弱项和近期成绩。单条讲解仅发送路线和选中原文，结果保存在本机。
+              </p>
+            </template>
             <p class="muted">
               各路线共用 AI
               和语音服务，仅填写可信服务地址。修改服务地址后需重新输入对应密钥。保存后到「今日课程」生成课程。

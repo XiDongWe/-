@@ -200,12 +200,20 @@ try {
   await p.getByText("已学 1 / 8").waitFor();
   await snap("daily-sentences");
   await btn("到期复习 · 0").click();
-  await p.getByText("当前没有到期内容。", {exact:false}).waitFor();
+  await p.getByText("当前没有到期内容。", { exact: false }).waitFor();
   await btn("返回今日清单").click();
   await p.locator(".dailyset").getByLabel("隐藏释义").check();
   await btn("查看释义").click();
   await p.locator(".studybox b").waitFor();
   await btn("收起释义").click();
+  await p.getByLabel("学习日期").selectOption("bank");
+  await p.locator(".dailyset .unit").nth(24).waitFor();
+  await p
+    .locator(".dailyset")
+    .getByRole("button", { name: "下一页", exact: true })
+    .click();
+  await p.getByText(/条 · 第 2 页/).waitFor();
+  await p.getByLabel("学习日期").selectOption("");
   await btn("学习首页").click();
   await p.locator(".now strong").getByText("休館").waitFor();
   await p.emulateMedia({ reducedMotion: "reduce" });

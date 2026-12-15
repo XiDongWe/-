@@ -1,6 +1,7 @@
 import os
 from contextlib import asynccontextmanager
 from datetime import date
+from typing import Literal
 from fastapi import FastAPI, HTTPException, Depends, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -13,10 +14,10 @@ from .models import Settings, Update, Generate, Action, ListeningAnswer
 from .generator import generate
 from .tracks import TRACKS, LANGS, sample, label
 from .protection import seal, unseal
-from .db import Preference
+from .db import Preference, Explanation
 from .review import now, schedule, clean
 from .speech import router
-from . import cards, daily, kana
+from . import cards, daily, kana, meter
 
 
 @asynccontextmanager
@@ -108,7 +109,13 @@ def plan(s):
             goal=label(code) + " · 听读、拼写与表达", level=TRACKS[code][2]
         )
         base = Settings.model_validate(
-            {**local, "url": base.url, "model": base.model, "level": TRACKS[code][2]}
+            {
+                **local,
+                "url": base.url,
+                "model": base.model,
+                "call_limit": base.call_limit,
+                "level": TRACKS[code][2],
+            }
         )
     return base, key
 
@@ -127,7 +134,7 @@ def config(p):
 @app.get("/api/settings")
 def settings(s=Depends(session)):
     c, key = plan(s)
-    return dict(**c.model_dump(), configured=bool(key))
+    return dict(**c.model_dump(), configured=bool(key), usage=meter.usage(s, today()))
 
 
 @app.put("/api/settings")
@@ -139,7 +146,12 @@ def save(data: Update, s=Depends(session)):
     )
     target = s.get(Profile, s.info["profile"])
     target.config = data.model_dump(exclude={"clear", "key", "url", "model"})
-    p.config = {**p.config, "url": data.url, "model": data.model}
+    p.config = {
+        **p.config,
+        "url": data.url,
+        "model": data.model,
+        "call_limit": data.call_limit,
+    }
     s.commit()
     return settings(s)
 
@@ -147,6 +159,27 @@ def save(data: Update, s=Depends(session)):
 @app.post("/api/kana")
 def ruby_text(data: kana.Request):
     return [kana.ruby(t, h) for t, h in data.rows]
+
+
+@app.post("/api/explain")
+def explain(data: meter.Question, s=Depends(session)):
+    uid = daily.identity(data.kind, data.text)
+    pk = (s.info["profile"], uid)
+    cached = s.get(Explanation, pk)
+    if cached:
+        return dict(answer=cached.answer, cached=True)
+    c, key = plan(s)
+    if not key:
+        raise HTTPException(409, "请先在设置中配置 AI 服务。")
+    record = meter.reserve(s, today(), c.call_limit, "explain")
+    answer = meter.ask(s, record, c, key, data, label(s.info["track"]))
+    s.add(Explanation(profile=pk[0], uid=uid, answer=answer))
+    try:
+        s.commit()
+    except IntegrityError:
+        s.rollback()
+        return dict(answer=s.get(Explanation, pk).answer, cached=True)
+    return dict(answer=answer, cached=False)
 
 
 @app.post("/api/daily")
@@ -165,6 +198,25 @@ def change_targets(data: daily.Targets, s=Depends(session)):
     user.config = {**settings.model_dump(), **data.model_dump()}
     row = daily.generate(s, today(), data)
     return dict(day=row.day, **row.data)
+
+
+@app.get("/api/bank/{kind}")
+def browse(kind: Literal["words", "grammar", "sentences"], s=Depends(session)):
+    result = {}
+    for row in reversed(lessons(s)):
+        if not row.source.startswith("AI") and "AI 更新" not in row.source:
+            continue
+        for category, item in daily.content(
+            row.body, "AI 课程 · " + row.day + " · " + row.body["topic"]
+        ):
+            if category == kind:
+                uid = daily.identity(kind, item["text"])
+                result.setdefault(uid, dict(**item, uid=uid, generated=True))
+    for category, item in daily.pool(s, today()):
+        if category == kind:
+            uid = daily.identity(kind, item["text"])
+            result.setdefault(uid, dict(**item, uid=uid))
+    return list(result.values())
 
 
 @app.get("/api/daily/due")
@@ -379,6 +431,24 @@ def introductory(slot: int = 0, s=Depends(session)):
 
 @app.post("/api/generate")
 def build(data: Generate, s=Depends(session)):
+    return build_course(data, s, False)
+
+
+@app.post("/api/auto")
+def auto_course(s=Depends(session)):
+    c, key = plan(s)
+    if (
+        not c.automatic
+        or not key
+        or find(s, today())
+        or meter.usage(s, today())["attempted"]
+    ):
+        return {"generated": False}
+    build_course(Generate(), s, True)
+    return {"generated": True}
+
+
+def build_course(data, s, automatic):
     day = today()
     l = find(s, day)
     if l and data.module == "all":
@@ -400,7 +470,48 @@ def build(data: Generate, s=Depends(session)):
         scores = [x["score"] for k in ("grammar", "reading") for x in p[k].values()]
         scores.extend(int(x["correct"]) * 100 for x in p["listening"].values())
         history.append({**row.body, "weak": weak, "scores": scores})
-    body = generate(c, key, data, l.body if l else None, history, s.info["track"])
+    practice = {k: set() for k in daily.KINDS}
+    practice.update(scores=[], weak=[])
+    for saved in s.scalars(
+        select(daily.Daily)
+        .filter_by(profile=s.info["profile"])
+        .order_by(daily.Daily.day)
+    ):
+        for k in daily.KINDS:
+            for item in daily.entries(saved.data, k):
+                if not item.get("done"):
+                    continue
+                practice[k].add(item["text"])
+                rating = item["review"]["rating"]
+                practice["scores"].append([0, 0, 45, 80, 100][rating])
+                if rating < 3:
+                    practice["weak"].append(item["text"])
+
+    def before():
+        nonlocal record
+        if today() != day:
+            raise HTTPException(409, "日期已变化，请重新打开。")
+        record = meter.reserve(s, day, c.call_limit, "auto" if automatic else "course")
+
+    record = None
+    body = generate(
+        c,
+        key,
+        data,
+        l.body if l else None,
+        history,
+        s.info["track"],
+        before=before,
+        after=lambda res: meter.report(s, record, res),
+        automatic=automatic,
+        practice=practice,
+    )
+    version = l.version if l else None
+    s.expire_all()
+    if l and l.version != version:
+        raise HTTPException(409, "课程已有变化，请刷新。")
+    if today() != day or plan(s) != (c, key):
+        raise HTTPException(409, "日期或学习设置已变化，请重新打开。")
     if l:
         s.add(
             Activity(
@@ -418,9 +529,13 @@ def build(data: Generate, s=Depends(session)):
     else:
         l = Lesson(profile=s.info["profile"], day=day, source="AI 生成", body=body)
         s.add(l)
-    result = commit(s, l)
+    try:
+        s.flush()
+    except (IntegrityError, StaleDataError):
+        s.rollback()
+        raise HTTPException(409, "课程已更新，请刷新查看。")
     daily.generate(s, day, c, refresh=True)
-    return result
+    return view(s, l)
 
 
 @app.post("/api/lessons/{day}/actions")

@@ -10,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm.exc import StaleDataError
 from .db import Daily, Lesson
+from .offline_bank import extra
 from .tracks import TRACKS, label, sample
 from .cards import collection, builtin, token
 from . import review
@@ -112,6 +113,7 @@ def pool(s, day):
     for row in courses:
         if row.day != day:
             yield from content(row.body, row.body["topic"])
+    yield from extra(code)
     # Same language only. Neighbouring levels supply extra material when needed.
     codes = [c for c in TRACKS if c[:2] == code[:2]]
     for other in sorted(

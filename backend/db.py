@@ -69,6 +69,25 @@ class Activity(Base):
     version: Mapped[int]
 
 
+class AIRequest(Base):
+    __tablename__ = "ai_requests"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    day: Mapped[str]
+    slot: Mapped[int]
+    profile: Mapped[int]
+    purpose: Mapped[str]
+    auto_key: Mapped[str | None] = mapped_column(unique=True)
+    tokens: Mapped[int | None]
+    __table_args__ = (UniqueConstraint("day", "slot"),)
+
+
+class Explanation(Base):
+    __tablename__ = "ai_notes"
+    profile: Mapped[int] = mapped_column(primary_key=True)
+    uid: Mapped[str] = mapped_column(primary_key=True)
+    answer: Mapped[str]
+
+
 class Daily(Base):
     __tablename__ = "daily_practice"
     id: Mapped[int] = mapped_column(primary_key=True)
