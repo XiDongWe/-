@@ -176,7 +176,7 @@ try {
   }
   await switchTo("日语", "N1", "日语 · JLPT N1");
   await p.locator(".now strong").getByText("休館").waitFor();
-  await p.locator(".now rt").getByText("キュウカン").waitFor();
+  await p.locator(".now rt").getByText("きゅうかん").waitFor();
   await snap("japanese");
   await btn("调整数量").click();
   await popup.getByLabel("每日单词").fill("30");

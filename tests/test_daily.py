@@ -8,13 +8,15 @@ def test_kana(client):
     text = "学校に行きます。今日は食べる。"
     parts = client.post("/api/kana", json={"rows": [[text, ""]]}).json()[0]
     assert "".join(p[0] for p in parts) == text
-    assert ["学校", "ガッコウ"] in parts and ["行", "イ"] in parts
+    assert ["学校", "がっこう"] in parts and ["行", "い"] in parts
     assert ruby("見直し", "みなおし") == [
-        ["見", "ミ"],
-        ["直", "ナオ"],
+        ["見", "み"],
+        ["直", "なお"],
         ["し", ""],
-    ] or ruby("見直し", "みなおし") == [["見直", "ミナオ"], ["し", ""]]
-    assert ruby("休館")[0] == ["休館", "キュウカン"]
+    ] or ruby("見直し", "みなおし") == [["見直", "みなお"], ["し", ""]]
+    assert ruby("学校", "ガッコウ") == [["学校", "がっこう"]]
+    assert ruby("バス停", "バステイ") == [["バス", ""], ["停", "てい"]]
+    assert ruby("休館")[0] == ["休館", "きゅうかん"]
 
 
 def test_daily(client, monkeypatch):
