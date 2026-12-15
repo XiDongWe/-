@@ -13,6 +13,8 @@ def launch():
     import webview
     import uvicorn
 
+    webview.settings["ALLOW_DOWNLOADS"] = True
+
     root = (
         Path(sys.executable).parent
         if getattr(sys, "frozen", False)

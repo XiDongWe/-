@@ -3,6 +3,7 @@ import { ref, computed, onMounted, onUnmounted, nextTick, watch } from "vue";
 import {
   Trash2,
   Volume2,
+  Download,
   Upload,
   ChevronRight,
   ArrowLeft,
@@ -26,13 +27,14 @@ type Card = {
   example?: { ko: string; zh: string };
   review: { rating?: number; due?: string };
 };
+const props = defineProps<{ initial: string }>();
 const cards = ref<Card[]>([]),
   queue = ref<Card[]>([]),
   missed = ref<Card[]>([]);
 const busy = ref(false),
   importing = ref(false),
   query = ref(""),
-  filter = ref("全部"),
+  filter = ref(props.initial),
   limit = ref(50),
   clock = ref(Date.now());
 const mode = ref("翻卡"),
@@ -200,6 +202,28 @@ function key(e: KeyboardEvent) {
     if (shown.value && /^[1-4]$/.test(e.key)) rate(Number(e.key));
   }
 }
+function exportRows() {
+  const quote = (v: string) => {
+    const safe = /^[=+@\-]/.test(v.trimStart()) ? "'" + v : v;
+    return '"' + safe.replaceAll('"', '""') + '"';
+  };
+  const data = [
+    ["单词", "释义", "读音"],
+    ...rows.value.map((c) => [c.word, c.meaning, c.reading]),
+  ];
+  const url = URL.createObjectURL(
+    new Blob(["\ufeff", data.map((r) => r.map(quote).join(",")).join("\r\n")], {
+      type: "text/csv;charset=utf-8",
+    }),
+  );
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "Haru-" + currentTrack.value.code + "-" + filter.value + ".csv";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 30000);
+}
 let timer: number;
 onMounted(() => {
   load();
@@ -221,16 +245,26 @@ onUnmounted(() => {
           <small>{{ currentTrack.title }}</small>
           <h2>分级词卡 · {{ cards.length }} 词</h2>
         </div>
-        <button
-          class="soft"
-          :disabled="busy"
-          @click="
-            stop();
-            importing = true;
-          "
-        >
-          <Upload />导入词表
-        </button>
+        <div class="wrapline">
+          <button
+            class="soft"
+            :disabled="busy || !rows.length"
+            @click="exportRows"
+            title="导出当前筛选出的单词、释义及读音"
+          >
+            <Download />导出 CSV
+          </button>
+          <button
+            class="soft"
+            :disabled="busy"
+            @click="
+              stop();
+              importing = true;
+            "
+          >
+            <Upload />导入词表
+          </button>
+        </div>
       </div>
       <div class="items wrapline">
         <button

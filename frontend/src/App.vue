@@ -253,6 +253,7 @@ async function load() {
       voice.value = "auto";
   }
   await s.load();
+  await cardSummary();
   speech.value = await api("speech");
   if (!speech.value.configured && voice.value === "remote")
     voice.value = "auto";
@@ -274,6 +275,7 @@ setInterval(async () => {
     training.value
   )
     return;
+  cardClock.value = Date.now();
   if (s.nextDue && Date.parse(s.nextDue) <= Date.now()) {
     try {
       const data = await api("home");
@@ -321,13 +323,37 @@ const isLibrary = computed(() => page.value >= 2 && page.value <= 6);
 function top() {
   window.scrollTo(0, 0);
 }
-function go(n: number) {
+const cardFilter = ref("全部"),
+  cardDates = ref<string[]>([]),
+  cardClock = ref(Date.now());
+const dueCards = computed(
+  () => cardDates.value.filter((d) => Date.parse(d) <= cardClock.value).length,
+);
+const cardWeak = ref(0),
+  cardNew = ref(0);
+async function cardSummary() {
+  if (!desktop) return;
+  try {
+    const all: { review: { due?: string; rating?: number } }[] =
+      await api("cards");
+    cardDates.value = all.flatMap((c) => (c.review.due ? [c.review.due] : []));
+    cardNew.value = all.filter((c) => !c.review.rating).length;
+    cardWeak.value = all.filter((c) => (c.review.rating || 4) < 3).length;
+    cardClock.value = Date.now();
+  } catch {
+    cardDates.value = [];
+    cardWeak.value = 0;
+  }
+}
+function go(n: number, group = "全部") {
+  if (n === 10) cardFilter.value = group;
   menu.value = false;
   stop();
   run(async () => {
     await flush();
     await s.home();
     if (desktop && !s.current && (n === 0 || n === 1)) await refreshCatalog();
+    if (n === 0) await cardSummary();
     if (n >= 2 && n <= 6) s.library = await api("library");
     if (n === 9) {
       form.value = { ...s.settings };
@@ -720,6 +746,32 @@ const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟
                   })
                 }}
               </p>
+              <button
+                v-if="desktop"
+                class="link blue"
+                @click="
+                  go(
+                    10,
+                    dueCards
+                      ? '待复习'
+                      : cardWeak
+                        ? '薄弱词'
+                        : cardNew
+                          ? '未学'
+                          : '全部',
+                  )
+                "
+              >
+                <Layers />{{
+                  dueCards
+                    ? "到期词卡 " + dueCards
+                    : cardWeak
+                      ? "巩固薄弱词 " + cardWeak
+                      : cardNew
+                        ? "练习新词卡 " + cardNew
+                        : "查看全部词卡"
+                }}<ChevronRight />
+              </button>
               <p v-if="desktop && course && !course.id" class="muted schedule">
                 进入练习将保存此课。也可先<button @click="go(1)">
                   生成 AI 课
@@ -752,7 +804,11 @@ const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟
             </section>
           </div>
         </div>
-        <Deck v-else-if="desktop && page === 10" />
+        <Deck
+          v-else-if="desktop && page === 10"
+          :key="cardFilter"
+          :initial="cardFilter"
+        />
         <div v-else-if="isLibrary">
           <button
             v-if="desktop && page === 2"

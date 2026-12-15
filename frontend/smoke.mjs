@@ -225,6 +225,13 @@ try {
   await popup.getByText(/跳过重复 1 个/).waitFor();
   await btn("确认导入").click();
   await p.locator(".rowbody").filter({ hasText: "하늘" }).waitFor();
+  const download = p.waitForEvent("download");
+  await btn("导出 CSV").click();
+  const file = await download;
+  const csv = await (
+    await import("node:fs/promises")
+  ).readFile(await file.path(), "utf8");
+  assert.ok(csv.includes("하늘") && !csv.includes("약속"));
   await btn("开始练习").click();
   await btn("翻看答案").click();
   await btn("1 不认识").click();
@@ -273,6 +280,10 @@ try {
   await p.locator(".rowbody").first().click();
   await btn("약속").click();
   await p.getByText("回答正确").waitFor();
+  await btn("学习首页").click();
+  await btn("巩固薄弱词 1").click();
+  await p.locator(".rowbody").filter({ hasText: "하늘" }).waitFor();
+  assert.equal(await p.locator(".rowbody").count(), 1);
   console.log("Browser OK");
 } finally {
   await browser.close();
