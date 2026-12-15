@@ -241,35 +241,71 @@ def commit(s, l):
     return view(s, l)
 
 
+def card(code, slot):
+    return dict(
+        **sample(code, slot),
+        slot=slot,
+        track=code,
+        title=label(code),
+        id=0,
+        version=0,
+        day=today(),
+        seconds=0,
+        source="内置主题课"
+        if slot
+        else ("内置入门课" if code == "ko" else "内置示例课"),
+        state={k: {} for k in ("words", "grammar", "reading", "favorite", "mistake")},
+    )
+
+
+def conflicts(course, history):
+    terms = {w["ko"] for w in course["words"]}
+    return any(
+        (row.source.startswith("内置") and row.body["topic"] == course["topic"])
+        or any(w["ko"] in terms for w in row.body["words"])
+        for row in history
+    )
+
+
+@app.get("/api/offline")
+def offline(s=Depends(session)):
+    active = s.info["track"]
+    history = lessons(s)
+    available = not any(row.day == today() for row in history)
+    result = []
+    for code in [active] + [k for k in TRACKS if k != active and k[:2] == active[:2]]:
+        for slot in (0, 1):
+            course = card(code, slot)
+            course["available"] = (
+                code == active and available and not conflicts(course, history)
+            )
+            result.append(course)
+    return result
+
+
 @app.get("/api/starter")
 def preview(request: Request = None):
     code = request.headers.get("X-Track", "ko") if request else "ko"
     if code not in TRACKS:
         raise HTTPException(422, "未知学习路线")
-    return dict(
-        **sample(code),
-        id=0,
-        version=0,
-        day=today(),
-        seconds=0,
-        source="内置入门课" if code == "ko" else "内置示例课",
-        state={k: {} for k in ("words", "grammar", "reading", "favorite", "mistake")},
-    )
+    return card(code, 0)
 
 
 @app.post("/api/starter")
-def introductory(s=Depends(session)):
-    if find(s, today()) or any(l.source.startswith("内置") for l in lessons(s)):
-        raise HTTPException(409, "今天已有课程或已使用过入门课。")
-    body = sample(s.info["track"])
-    used = {w["ko"] for l in lessons(s) for w in l.body["words"]}
-    if used.intersection(w["ko"] for w in body["words"]):
-        raise HTTPException(409, "入门课与已有课程重复。")
+def introductory(slot: int = 0, s=Depends(session)):
+    if slot not in (0, 1):
+        raise HTTPException(422, "未知内置课")
+    if find(s, today()):
+        raise HTTPException(409, "今天已有课程，请刷新页面。")
+    code = s.info["track"]
+    course = card(code, slot)
+    if conflicts(course, lessons(s)):
+        raise HTTPException(409, "这节课已经学过或与已有课程重复。")
     l = Lesson(
         profile=s.info["profile"],
         day=today(),
-        source="内置入门课" if s.info["track"] == "ko" else "内置示例课",
-        body=body,
+        source=course["source"],
+        body=sample(code, slot),
     )
     s.add(l)
     return commit(s, l)

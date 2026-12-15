@@ -42,6 +42,29 @@ import {
   warn,
   voices,
 } from "./player";
+import ListeningRoom from "./ListeningRoom.vue";
+import type { OfflineCourse } from "./store";
+const room = ref(false),
+  catalog = ref<OfflineCourse[]>([]);
+async function refreshCatalog() {
+  catalog.value = await api("offline");
+  preview.value =
+    catalog.value.find(
+      (c) => c.available && c.topic === preview.value?.topic,
+    ) || catalog.value.find((c) => c.available);
+}
+function openRoom() {
+  stop();
+  run(async () => {
+    await flush();
+    await refreshCatalog();
+    room.value = true;
+  });
+}
+function choosePreview(c: OfflineCourse) {
+  room.value = false;
+  preview.value = c;
+}
 import Training from "./Training.vue";
 const training = ref<{
   course?: Course;
@@ -231,7 +254,8 @@ async function load() {
   if (!speech.value.configured && voice.value === "remote")
     voice.value = "auto";
   form.value = { ...s.settings };
-  if (!s.days.length) preview.value = await api("starter");
+  if (desktop && !s.current) await refreshCatalog();
+  else if (!s.days.length) preview.value = await api("starter");
   month.value = s.today.slice(0, 7);
   ready.value = true;
 }
@@ -300,6 +324,7 @@ function go(n: number) {
   run(async () => {
     await flush();
     await s.home();
+    if (desktop && !s.current && (n === 0 || n === 1)) await refreshCatalog();
     if (n >= 2 && n <= 6) s.library = await api("library");
     if (n === 9) {
       form.value = { ...s.settings };
@@ -324,7 +349,7 @@ function historyDay(day: string) {
 }
 async function enroll(c: Course): Promise<Course> {
   if (c.id) return c;
-  const l = await api("starter", {});
+  const l = await api(c.slot ? "starter?slot=1" : "starter", {});
   s.course = l;
   preview.value = undefined;
   return l;
@@ -439,6 +464,7 @@ for (const name of ["pointerdown", "keydown", "scroll"])
 setInterval(() => {
   if (
     !document.hidden &&
+    !room.value &&
     s.course &&
     (detail.value || playing.value) &&
     (playing.value || Date.now() - last < 90000)
@@ -458,6 +484,14 @@ const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟
 </script>
 <template>
   <div class="app" :class="{ dark }">
+    <ListeningRoom
+      v-if="room"
+      :courses="catalog"
+      :topic="course?.topic"
+      :canChoose="!s.current"
+      @close="room = false"
+      @select="choosePreview"
+    />
     <Training v-if="training" v-bind="training" @close="finishPractice" />
     <TrackPicker
       v-if="picking"
@@ -567,22 +601,28 @@ const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟
               <span>{{ course?.source || "今日课程" }}</span>
             </p>
             <h1>{{ course?.topic || "今天想学什么？" }}</h1>
-            <button
-              class="course-start"
-              @click="course ? begin(course) : go(1)"
-            >
-              {{
-                !course
-                  ? "选择主题"
-                  : course.id
-                    ? pct === 100
-                      ? "复习今日课程"
-                      : "继续今日学习"
-                    : "开始今日学习"
-              }}<ArrowRight />
-            </button>
+            <div class="flex gap-2 flex-wrap">
+              <button
+                class="course-start"
+                @click="course ? begin(course) : go(1)"
+              >
+                {{
+                  !course
+                    ? "选择主题"
+                    : course.id
+                      ? pct === 100
+                        ? "复习今日课程"
+                        : "继续今日学习"
+                      : "开始今日学习"
+                }}<ArrowRight />
+              </button>
+              <button v-if="desktop" class="course-start" @click="openRoom">
+                <Headphones />听读练习室
+              </button>
+            </div>
           </div>
           <Practice
+            :key="course?.topic"
             v-if="course"
             :courses="[course]"
             initial="words"
@@ -594,7 +634,18 @@ const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟
           />
           <section v-else class="panel">
             <h2>今日课程</h2>
-            <p class="empty">今天还没有课程。</p>
+            <p class="empty">
+              {{
+                desktop
+                  ? "本路线暂无新的内置课。可以复习已学内容，或到听读练习室换个主题。"
+                  : "今天还没有课程。"
+              }}
+            </p>
+            <div v-if="desktop" class="flex gap-2 flex-wrap mb-4">
+              <button class="soft" @click="historyDay(s.days.at(-1)!.day)">
+                回顾上一课</button
+              ><button class="soft" @click="go(2)">打开单词库</button>
+            </div>
             <button class="primary" @click="go(1)">选择主题并生成</button>
           </section>
           <div class="rail">

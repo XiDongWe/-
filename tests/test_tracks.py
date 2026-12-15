@@ -108,3 +108,44 @@ def test_upgrade(client, tmp_path, monkeypatch):
         assert original.execute("SELECT COUNT(*) FROM daily_lessons").fetchone() == (1,)
     assert client.get("/api/library").json()[0]["words"] == lesson["words"]
     assert client.get("/api/library", headers={"X-Track": "en-6"}).json() == []
+
+
+def test_offline_lesson_days(client, monkeypatch):
+    from backend import main
+    from datetime import date
+
+    day = date(2026, 1, 1)
+    monkeypatch.setattr(main, "today", lambda: day.isoformat())
+    for code in TRACKS:
+        client.headers["X-Track"] = code
+        catalog = client.get("/api/offline").json()
+        assert len(catalog) == 2 * sum(k[:2] == code[:2] for k in TRACKS)
+        assert all(c["track"][:2] == code[:2] for c in catalog)
+        assert [c["slot"] for c in catalog if c["available"]] == [0, 1]
+        assert client.get("/api/library").json() == []
+        extra = catalog[1]
+        for w in extra["words"]:
+            for text in [w["ko"], w["example"]["ko"]]:
+                for folder in ("", "male"):
+                    path = (
+                        db.ROOT
+                        / "backend/audio"
+                        / folder
+                        / (hashlib.sha256(text.encode()).hexdigest() + ".mp3")
+                    )
+                    assert path.stat().st_size > 900
+        g = extra["grammar"][0]
+        assert g["quiz"]["options"][g["quiz"]["answer"]] == g["meaning"]
+        assert client.post("/api/starter?slot=2").status_code == 422
+        assert client.post("/api/starter?slot=1").json()["topic"] == extra["topic"]
+        assert client.post("/api/starter").status_code == 409
+        assert not any(c["available"] for c in client.get("/api/offline").json())
+        day += timedelta(days=1)
+        assert client.post("/api/starter?slot=1").status_code == 409
+        assert [
+            c["slot"] for c in client.get("/api/offline").json() if c["available"]
+        ] == [0]
+        assert client.post("/api/starter").is_success
+        day += timedelta(days=1)
+        assert not any(c["available"] for c in client.get("/api/offline").json())
+        assert len(client.get("/api/library").json()) == 2

@@ -1,5 +1,7 @@
 """Desktop study tracks. 'ko' stays the original Korean profile."""
 
+from .extra import EXTRA
+
 LANGS = {"ko": "韩语", "ja": "日语", "en": "英语"}
 TRACKS = {}
 for lang in LANGS:
@@ -108,14 +110,14 @@ tentative|暂定的|形容词|/ˈtentətɪv/|The initial findings were tentative
 }
 
 
-def sample(code):
-    if code == "ko":
+def sample(code, slot=0):
+    if code == "ko" and slot == 0:
         from .starter import starter
 
         return starter()
     from .models import Course
 
-    head, *rows = LESSONS[code].splitlines()
+    head, *rows = (EXTRA if slot else LESSONS)[code].splitlines()
     topic, name, meaning, rule, compare, question, answer = head.split("|")
     words, lines, examples = [], [], []
     for row in rows:
@@ -142,6 +144,20 @@ def sample(code):
                 glossary={term: zh},
             )
         )
+    # Choose distinct alternatives from grammatical points in the same language.
+    alternatives = list(
+        dict.fromkeys(
+            lesson.split("|")[2]
+            for bank in (LESSONS, EXTRA)
+            for k, lesson in bank.items()
+            if k[:2] == code[:2] and lesson.split("|")[2] != meaning
+        )
+    )
+    from random import Random
+
+    rng = Random(topic)
+    options = rng.sample(alternatives, 2) + [meaning]
+    rng.shuffle(options)
     g = dict(
         name=name,
         meaning=meaning,
@@ -154,8 +170,8 @@ def sample(code):
         examples=examples,
         quiz=dict(
             question=f"「{name}」在这里表示什么？",
-            options=["表示过去的习惯", meaning, "强调事情已经结束"],
-            answer=1,
+            options=options,
+            answer=options.index(meaning),
             why=rule,
         ),
     )

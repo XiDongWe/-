@@ -205,7 +205,12 @@ async function saveTest() {
   try {
     let starter: Course | undefined;
     if (!questions.value[0].c.id)
-      starter = store.course || (await api("starter", {}));
+      starter =
+        store.course ||
+        (await api(
+          questions.value[0].c.slot ? "starter?slot=1" : "starter",
+          {},
+        ));
     if (starter) store.course = starter;
     const result = await api(
       "listening",

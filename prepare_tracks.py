@@ -3,6 +3,7 @@
 import concurrent.futures, hashlib, time
 from pathlib import Path
 from backend.tracks import LESSONS
+from backend.extra import EXTRA
 from gtts import gTTS
 import edge_tts
 
@@ -13,7 +14,7 @@ voices = {
 }
 texts = {
     (code[:2], line.split("|")[i])
-    for code, body in LESSONS.items()
+    for code, body in [*LESSONS.items(), *EXTRA.items()]
     for line in body.splitlines()[1:]
     for i in (0, 4)
 }

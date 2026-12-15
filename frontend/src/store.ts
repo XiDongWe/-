@@ -31,7 +31,14 @@ interface Grammar {
   quiz: Quiz;
 }
 export type Part = "words" | "grammar" | "reading";
+export interface OfflineCourse extends Course {
+  track: string;
+  slot: number;
+  title: string;
+  available: boolean;
+}
 export interface Course {
+  slot?: number;
   day: string;
   id: number;
   topic: string;

@@ -91,7 +91,7 @@ async function one(text: string, id: number) {
     URL.revokeObjectURL(src);
   }
 }
-export async function play(texts: string[], times = repeat.value) {
+export async function play(texts: string[], times = repeat.value, gap = 330) {
   stop();
   const id = seq;
   localStorage.voice = voice.value;
@@ -103,7 +103,7 @@ export async function play(texts: string[], times = repeat.value) {
         playing.value = text;
         await one(text, id);
         if (id !== seq) return;
-        await new Promise((r) => setTimeout(r, 330));
+        await new Promise((r) => setTimeout(r, gap));
       }
   } catch (e: any) {
     if (id === seq) warn(e.message);

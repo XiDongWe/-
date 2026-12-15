@@ -80,6 +80,8 @@ def launch():
                     )
                     == 22
                 )
+                catalog = json.load(urllib.request.urlopen(url + "api/offline"))
+                assert len(catalog) == 18 and catalog[1]["words"][0]["ko"] == "빵"
                 request = urllib.request.Request(
                     url + "api/sound",
                     data=json.dumps({"text": "약속"}).encode(),
