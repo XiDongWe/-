@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import RubyText from "./RubyText.vue";
 import { computed, ref, watch } from "vue";
 import {
   Volume2,
@@ -296,18 +297,20 @@ function startTest() {
           <strong
             :lang="currentTrack.lang"
             :class="{ phrase: current.title.length > 7 }"
-            >{{ current.title }}</strong
-          >
+            ><RubyText
+              :text="current.title"
+              :hint="tab === 'words' ? current.c.words[current.i].hanja : ''"
+          /></strong>
           <p v-if="!hidden">
             {{ current.sub }}
             <small
               style="color: inherit"
-              v-if="currentTrack.lang !== 'ko' && tab === 'words'"
+              v-if="currentTrack.lang === 'en' && tab === 'words'"
               >　{{ current.c.words[current.i].hanja }}</small
             >
           </p>
           <p v-if="tab === 'grammar'" :lang="currentTrack.lang">
-            {{ current.text }}
+            <RubyText :text="current.text" />
           </p>
         </div>
         <div class="transport">
@@ -417,7 +420,10 @@ function startTest() {
         </button>
         <button class="entrytext" @click="open(r)">
           <span :lang="currentTrack.lang"
-            >{{ r.title }}
+            ><RubyText
+              :text="r.title"
+              :hint="tab === 'words' ? r.c.words[r.i].hanja : ''"
+            />
             <small v-if="tab === 'words'">{{ r.meta }}</small></span
           ><span v-if="!hidden">{{ r.sub }}</span>
         </button>
@@ -493,7 +499,8 @@ function startTest() {
             {{ o }}
           </button>
           <p v-if="choice">
-            {{ questions[qindex].text }} · {{ questions[qindex].sub }}
+            <RubyText :text="questions[qindex].text" /> ·
+            {{ questions[qindex].sub }}
           </p>
           <button
             class="primary"

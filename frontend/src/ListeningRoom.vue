@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import RubyText from "./RubyText.vue";
 import { computed, ref, watch, onMounted, onUnmounted, nextTick } from "vue";
 import {
   Headphones,
@@ -196,8 +197,17 @@ onUnmounted(stop);
               <button :aria-pressed="i === active" @click="listen(i, false)">
                 <Volume2 /><span v-if="blind">第 {{ i + 1 }} 条 · 点击试听</span
                 ><span v-else
-                  ><small v-if="r.hint && !hide">{{ r.hint }}</small
-                  ><strong :lang="locales[currentTrack.lang]">{{ r.ko }}</strong
+                  ><small
+                    v-if="
+                      r.hint &&
+                      !hide &&
+                      !(tab === '单词' && currentTrack.lang === 'ja')
+                    "
+                    >{{ r.hint }}</small
+                  ><strong :lang="locales[currentTrack.lang]"
+                    ><RubyText
+                      :text="r.ko"
+                      :hint="tab === '单词' ? r.hint : ''" /></strong
                   ><span v-if="!hide">{{ r.zh }}</span></span
                 >
               </button>

@@ -83,6 +83,15 @@ def launch():
                     == 22
                 )
                 assert len(json.load(urllib.request.urlopen(url + "api/cards"))) == 33
+                kana_request = urllib.request.Request(
+                    url + "api/kana",
+                    data=json.dumps({"rows": [["学校", ""]]}).encode(),
+                    headers={"Content-Type": "application/json", "X-Study": "1"},
+                )
+                assert (
+                    json.load(urllib.request.urlopen(kana_request))[0][0][1]
+                    == "ガッコウ"
+                )
                 catalog = json.load(urllib.request.urlopen(url + "api/offline"))
                 assert len(catalog) == 18 and catalog[1]["words"][0]["ko"] == "빵"
                 request = urllib.request.Request(

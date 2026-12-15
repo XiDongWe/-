@@ -31,6 +31,8 @@ def generate(settings, key, request, old, history, code="ko"):
     module = request.module
     schema = TypeAdapter(SCHEMAS[module])
     avoid = {w["ko"] for c in history for w in c["words"]}
+    old_grammar = {g["name"] for c in history for g in c["grammar"]}
+    old_lines = {l["ko"] for c in history for l in c["reading"]["lines"]}
     scores = [score for c in history for score in c.get("scores", [])]
     recent = scores[-10:]
     avg = sum(recent) / len(recent) if recent else None
@@ -53,7 +55,8 @@ def generate(settings, key, request, old, history, code="ko"):
         else request.topic.strip() or "根据阶段选一个新的生活主题",
         "已用主题": [c["topic"] for c in history],
         "禁止重复的词": sorted(avoid),
-        "历史语法": [g["name"] for c in history for g in c["grammar"]],
+        "禁止重复的语法": sorted(old_grammar),
+        "禁止重复的句子": sorted(old_lines),
         "薄弱点": [x for c in history for x in c.get("weak", [])][-60:],
         "近期成绩": recent,
         "调整": adjust,
@@ -64,7 +67,7 @@ def generate(settings, key, request, old, history, code="ko"):
     messages = [
         {
             "role": "system",
-            "content": f"""你是{LANGS[lang]}教师。只生成{direction}内容，优先遵守该路线难度，围绕考试题型或日常交流设计原创练习。所有 ko 字段代表目标语言原文，必须使用{LANGS[lang]}。{extra}按配置的 words 和 grammar 数量精确生成。无中文谐音。搭配附译文，中文解释，自然例句。原创短文尽量使用课程的词和语法，逐句分析结构、常用表达、意群，并为每个表面词形提供中文 glossary。answer 为从零开始的选项索引。只返回符合 schema 的 JSON，数组也可包在同名模块字段中。""",
+            "content": f"""你是{LANGS[lang]}教师。只生成{direction}内容，优先遵守该路线难度，围绕考试题型或日常交流设计原创练习。所有 ko 字段代表目标语言原文，必须使用{LANGS[lang]}。{extra}按配置的 words 和 grammar 数量精确生成。reading.lines 必须恰好有 sentences 指定的句数。不得重复历史语法、句子。无中文谐音。搭配附译文，中文解释，自然例句。原创短文尽量使用课程的词和语法，逐句分析结构、常用表达、意群，并为每个表面词形提供中文 glossary。answer 为从零开始的选项索引。只返回符合 schema 的 JSON，数组也可包在同名模块字段中。""",
         },
         {"role": "user", "content": json.dumps(context, ensure_ascii=False)},
     ]
@@ -99,6 +102,21 @@ def generate(settings, key, request, old, history, code="ko"):
                 raise ValueError()
             if module in ("all", "grammar") and len(course.grammar) != settings.grammar:
                 raise ValueError()
+            if module in ("all", "grammar") and any(
+                g.name in old_grammar for g in course.grammar
+            ):
+                raise ValueError()
+            if module in ("all", "reading"):
+                lines = [l.ko for l in course.reading.lines]
+                previous = old_lines - (
+                    {x["ko"] for x in old["reading"]["lines"]} if old else set()
+                )
+                if (
+                    len(lines) != settings.sentences
+                    or len(set(lines)) != len(lines)
+                    or previous.intersection(lines)
+                ):
+                    raise ValueError()
             strings = (
                 [w.ko for w in course.words]
                 + [w.example.ko for w in course.words]
@@ -112,7 +130,7 @@ def generate(settings, key, request, old, history, code="ko"):
         except (httpx.HTTPError, httpx.InvalidURL):
             error = "无法连接模型服务或请求超时"
         except (ValueError, KeyError, IndexError, TypeError):
-            error = "模型返回的课程不完整、词汇重复或数量有误"
+            error = "模型返回的课程不完整、单词、语法或句子重复，或数量有误"
             messages.append(
                 {
                     "role": "user",

@@ -144,6 +144,7 @@ export const useStudy = defineStore("study", {
       configured: false,
       words: 20,
       grammar: 2,
+      sentences: 5,
       minutes: 50,
       goal: "",
       model: "",

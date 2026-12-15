@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import RubyText from "./RubyText.vue";
 import { ref, onUnmounted, watch } from "vue";
 import { Mic, Square, X, Volume2, Play, AudioLines } from "lucide-vue-next";
 import { play, stop, notice } from "./player";
@@ -162,7 +163,7 @@ onUnmounted(() => {
         <button aria-label="关闭跟读" @click="close"><X /></button>
       </div>
       <div class="focus">
-        <strong :lang="currentTrack.lang">{{ text }}</strong>
+        <strong :lang="currentTrack.lang"><RubyText :text="text" /></strong>
         <button
           class="soft"
           :disabled="recording || pending"

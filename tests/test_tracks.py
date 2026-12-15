@@ -64,7 +64,7 @@ def test_review(client, monkeypatch):
 def test_target_prompt(client, monkeypatch):
     client.headers["X-Track"] = "en-6"
     token = "not-a-live-key"
-    client.put("/api/settings", json=dict(key=token, words=3, grammar=1))
+    client.put("/api/settings", json=dict(key=token, words=3, grammar=1, sentences=3))
     assert (
         client.get("/api/settings", headers={"X-Track": "ja-1"}).json()["words"] == 20
     )

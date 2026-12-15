@@ -16,7 +16,7 @@ from .protection import seal, unseal
 from .db import Preference
 from .review import now, schedule, clean
 from .speech import router
-from . import cards
+from . import cards, daily, kana
 
 
 @asynccontextmanager
@@ -142,6 +142,46 @@ def save(data: Update, s=Depends(session)):
     p.config = {**p.config, "url": data.url, "model": data.model}
     s.commit()
     return settings(s)
+
+
+@app.post("/api/kana")
+def ruby_text(data: kana.Request):
+    return [kana.ruby(t, h) for t, h in data.rows]
+
+
+@app.post("/api/daily")
+def daily_list(s=Depends(session)):
+    cfg, _ = plan(s)
+    row = daily.generate(s, today(), cfg)
+    return dict(day=row.day, **row.data)
+
+
+@app.put("/api/daily/targets")
+def change_targets(data: daily.Targets, s=Depends(session)):
+    user = s.get(Profile, s.info["profile"])
+    settings, key = plan(s)
+    if s.info["track"] == "ko" and not user.config:
+        user.secret = seal(key)
+    user.config = {**settings.model_dump(), **data.model_dump()}
+    row = daily.generate(s, today(), data)
+    return dict(day=row.day, **row.data)
+
+
+@app.get("/api/daily/history")
+def daily_history(s=Depends(session)):
+    return [
+        dict(day=r.day, **r.data)
+        for r in s.scalars(
+            select(daily.Daily)
+            .filter_by(profile=s.info["profile"])
+            .order_by(daily.Daily.day.desc())
+        )
+    ]
+
+
+@app.post("/api/daily/rate")
+def daily_rate(data: daily.Rating, s=Depends(session)):
+    return daily.rate(s, today(), data)
 
 
 def find(s, day):
@@ -373,7 +413,9 @@ def build(data: Generate, s=Depends(session)):
     else:
         l = Lesson(profile=s.info["profile"], day=day, source="AI 生成", body=body)
         s.add(l)
-    return commit(s, l)
+    result = commit(s, l)
+    daily.generate(s, day, c, refresh=True)
+    return result
 
 
 @app.post("/api/lessons/{day}/actions")

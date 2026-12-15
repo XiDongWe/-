@@ -185,6 +185,8 @@ async function changeTrack(code: string) {
   });
   switching.value = false;
 }
+import Daily from "./Daily.vue";
+const archive = ref(false);
 import Practice from "./Practice.vue";
 import Lesson from "./Lesson.vue";
 import { guide, openGuide } from "./hangul";
@@ -423,6 +425,7 @@ function go(n: number, group = "全部") {
       key.value = ttsKey.value = "";
       clear.value = ttsClear.value = false;
     }
+    archive.value = false;
     page.value = n;
     detail.value = false;
     top();
@@ -529,6 +532,7 @@ function save() {
       voice.value = "auto";
     localStorage.voice = voice.value;
     localStorage.speed = rate.value;
+    if (desktop) await api("daily", {});
     warn("设置已保存");
   });
 }
@@ -732,7 +736,7 @@ const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟
             <p class="empty">
               {{
                 desktop
-                  ? "本路线暂无新的内置课。可以复习已学内容，或到听读练习室换个主题。"
+                  ? "本路线的内置主题课已学完。今日清单已更新，可继续练习单词、语法和句子。"
                   : "今天还没有课程。"
               }}
             </p>
@@ -744,9 +748,10 @@ const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟
             <button class="primary" @click="go(1)">选择主题并生成</button>
           </section>
           <div class="rail">
+            <Daily v-if="desktop" compact @open="go($event)" @plan="go(9)" />
             <section class="panel daily">
               <div class="between">
-                <h2>今日任务</h2>
+                <h2>主题课进度</h2>
                 <button class="quiet" @click="go(1)">
                   课程详情<ChevronRight />
                 </button>
@@ -871,6 +876,19 @@ const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟
           :initial="cardFilter"
         />
         <div v-else-if="isLibrary">
+          <div class="flex gap-2 mb-4" v-if="desktop && page <= 4">
+            <button
+              :class="archive ? 'soft' : 'primary'"
+              @click="archive = false"
+            >
+              每日清单</button
+            ><button
+              :class="archive ? 'primary' : 'soft'"
+              @click="archive = true"
+            >
+              课程归档
+            </button>
+          </div>
           <button
             v-if="desktop && page === 2"
             class="soft mb-4"
@@ -885,7 +903,15 @@ const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟
           >
             错词专项听写
           </button>
+          <Daily
+            v-if="desktop && page <= 4 && !archive"
+            :key="page"
+            :section="page"
+            @open="go($event)"
+            @plan="go(9)"
+          />
           <Practice
+            v-else
             :key="page"
             :courses="s.library.length ? s.library : preview ? [preview] : []"
             :initial="initial"
@@ -943,6 +969,7 @@ const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟
           </section>
         </template>
         <template v-else-if="page === 7">
+          <Daily v-if="desktop" history @open="go($event)" @plan="go(9)" />
           <section class="panel stack calendar">
             <div class="between">
               <button @click="flip(-1)"><ChevronLeft /></button>
@@ -1091,8 +1118,15 @@ const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟
                   type="number"
                   required
                   min="1"
-                  max="5"
+                  :max="desktop ? 10 : 5"
                   v-model.number="form.grammar" /></label
+              ><label v-if="desktop"
+                >每日句子<input
+                  type="number"
+                  required
+                  min="1"
+                  max="30"
+                  v-model.number="form.sentences" /></label
               ><label
                 >目标时长（分钟）<input
                   type="number"
@@ -1111,6 +1145,10 @@ const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟
                 </select></label
               >
             </div>
+            <p v-if="desktop" class="muted">
+              保存后立即调整今日清单，已完成的项目会保留。每日单词 1–40 个、语法
+              1–10 个、句子 1–30 句。已保存的主题课不变，新 AI 课按新数量生成。
+            </p>
             <label>学习目标<input required v-model="form.goal" /></label>
           </section>
           <section class="panel stack">

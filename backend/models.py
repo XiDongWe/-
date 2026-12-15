@@ -20,7 +20,8 @@ class Settings(BaseModel):
     goal: Text = "提高韩文识别速度、拼写和日常表达"
     level: Text = "初级"
     words: int = Field(default=20, ge=1, le=40)
-    grammar: int = Field(default=2, ge=1, le=5)
+    grammar: int = Field(default=2, ge=1, le=10)
+    sentences: int = Field(default=5, ge=1, le=30)
     minutes: int = Field(default=50, ge=5, le=180)
 
     @field_validator("url")
@@ -100,14 +101,14 @@ class Line(Example):
 
 class Reading(BaseModel):
     title: Text
-    lines: list[Line] = Field(min_length=2)
+    lines: list[Line] = Field(min_length=1)
     quiz: list[Quiz] = Field(min_length=1)
 
 
 class Course(BaseModel):
     topic: Text
     words: list[Word] = Field(min_length=1, max_length=40)
-    grammar: list[Grammar] = Field(min_length=1, max_length=5)
+    grammar: list[Grammar] = Field(min_length=1, max_length=10)
     reading: Reading
 
     @model_validator(mode="after")

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import RubyText from "./RubyText.vue";
 import { computed, ref, watch, onMounted, onUnmounted } from "vue";
 import {
   Volume2,
@@ -112,11 +113,17 @@ function lookup(t: string, d: Record<string, string>) {
     </div>
     <template v-if="part === 'words'">
       <div class="centerword">
-        <h1 :lang="currentTrack.lang">{{ w.ko }}</h1>
+        <h1 :lang="currentTrack.lang">
+          <RubyText :text="w.ko" :hint="w.hanja" />
+        </h1>
         <button class="round" @click="play([w.ko])"><Volume2 /></button>
       </div>
       <h2>
-        {{ w.zh }} <small>{{ w.pos }} · {{ w.level }} {{ w.hanja }}</small>
+        {{ w.zh }}
+        <small
+          >{{ w.pos }} · {{ w.level }}
+          {{ currentTrack.lang === "ja" ? "" : w.hanja }}</small
+        >
       </h2>
       <p>{{ w.note }}</p>
       <div v-if="!isMobile" class="between flex-wrap muted text-sm">
@@ -157,12 +164,12 @@ function lookup(t: string, d: Record<string, string>) {
       <p v-for="x in w.pairs">{{ x }}</p>
       <h3>例句</h3>
       <button class="ko" @click="play([w.example.ko])">
-        {{ w.example.ko }} <Volume2 />
+        <RubyText :text="w.example.ko" /> <Volume2 />
       </button>
       <p>{{ w.example.zh }}</p>
     </template>
     <template v-else-if="part === 'grammar'">
-      <h1>{{ g.name }}　{{ g.meaning }}</h1>
+      <h1><RubyText :text="g.name" />　{{ g.meaning }}</h1>
       <p
         v-for="(text, label) in {
           接续规则: g.rule,
@@ -182,7 +189,9 @@ function lookup(t: string, d: Record<string, string>) {
         </button>
       </h3>
       <div v-for="x in g.examples">
-        <button class="ko" @click="play([x.ko])">{{ x.ko }} <Volume2 /></button>
+        <button class="ko" @click="play([x.ko])">
+          <RubyText :text="x.ko" /> <Volume2 />
+        </button>
         <p>{{ x.zh }}</p>
       </div>
     </template>
@@ -215,13 +224,13 @@ function lookup(t: string, d: Record<string, string>) {
             v-for="t in tokens(line.ko)"
             @click="lookup(t, line.glossary)"
           >
-            {{ t }}
+            <RubyText :text="t" />
           </button>
           <button @click="play([line.ko])"><Volume2 /></button>
         </div>
         <p v-if="mode !== '原文'">{{ line.zh }}</p>
         <p class="muted" v-if="mode === '逐句解析'">
-          {{ line.chunks }}<br />{{ line.analysis }}
+          <RubyText :text="line.chunks" /><br />{{ line.analysis }}
         </p>
       </div>
     </template>
@@ -239,7 +248,10 @@ function lookup(t: string, d: Record<string, string>) {
         }"
         @click="answers[n] = j"
       >
-        {{ opt }}
+        <RubyText
+          v-if="currentTrack.lang === 'ja' && /[ぁ-ヿ]/.test(opt)"
+          :text="opt"
+        /><template v-else>{{ opt }}</template>
       </button>
       <p v-if="answers[n] != null">{{ q.why }}</p>
     </div>

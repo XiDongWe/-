@@ -6,3 +6,5 @@ httpx>=0.28,<0.29
 python-dotenv>=1,<2
 pytest>=8,<10
 tzdata
+SudachiPy==0.7.0
+SudachiDict-small==20261015

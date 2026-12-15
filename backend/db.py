@@ -69,6 +69,17 @@ class Activity(Base):
     version: Mapped[int]
 
 
+class Daily(Base):
+    __tablename__ = "daily_practice"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    profile: Mapped[int] = mapped_column(ForeignKey("language_profiles.id"))
+    day: Mapped[str]
+    data: Mapped[dict] = mapped_column(JSON)
+    version: Mapped[int] = mapped_column(default=1)
+    __mapper_args__ = {"version_id_col": version}
+    __table_args__ = (UniqueConstraint("profile", "day"),)
+
+
 class Flashcard(Base):
     __tablename__ = "flashcards"
     id: Mapped[int] = mapped_column(primary_key=True)

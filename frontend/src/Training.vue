@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import RubyText from "./RubyText.vue";
 import { computed, ref, onMounted, onUnmounted, nextTick } from "vue";
 import {
   Volume2,
@@ -214,8 +215,9 @@ onUnmounted(stop);
         </button>
       </div>
       <div class="between muted">
-        <span>{{ currentTrack.title }}</span
-        ><span>{{ Math.min(pos + 1, queue.length) }} / {{ queue.length }}</span>
+        <span>{{ currentTrack.title }}</span><span
+          >{{ Math.min(pos + 1, queue.length) }} / {{ queue.length }}</span
+        >
       </div>
       <template v-if="!completed">
         <div class="focus">
@@ -227,12 +229,12 @@ onUnmounted(stop);
           >
             <Volume2 />
           </button>
-          <strong :lang="currentTrack.lang" v-if="isReview || shown">{{
-            target.ko
-          }}</strong>
+          <strong :lang="currentTrack.lang" v-if="isReview || shown"
+            ><RubyText :text="target.ko"
+          /></strong>
           <p v-if="shown || mode === '看义拼写'">{{ target.zh }}</p>
           <p v-if="isReview && shown">
-            {{ word.example.ko }}<br />{{ word.example.zh }}
+            <RubyText :text="word.example.ko" /><br />{{ word.example.zh }}
           </p>
           <span v-if="!shown && !isReview && mode !== '看义拼写'"
             >听一遍，写下{{ currentTrack.language }}原文</span

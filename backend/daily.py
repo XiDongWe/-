@@ -1,0 +1,197 @@
+"""Persistent, per-route daily study queues. Never rewrite a saved lesson."""
+
+from collections import defaultdict
+from functools import lru_cache
+from hashlib import sha256
+from typing import Literal
+from fastapi import HTTPException
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm.exc import StaleDataError
+from .db import Daily, Lesson
+from .tracks import TRACKS, label, sample
+from .cards import collection, builtin, token
+from .review import schedule
+
+KINDS = ("words", "grammar", "sentences")
+
+
+class Targets(BaseModel):
+    words: int = Field(ge=1, le=40)
+    grammar: int = Field(ge=1, le=10)
+    sentences: int = Field(ge=1, le=30)
+
+
+class Rating(BaseModel):
+    day: str
+    kind: Literal["words", "grammar", "sentences"]
+    uid: str = Field(max_length=64)
+    rating: int = Field(ge=1, le=4)
+
+
+def identity(kind, text):
+    return sha256((kind + "|" + token(text).rstrip("。！？!?.")).encode()).hexdigest()
+
+
+def content(course, source):
+    for w in course["words"]:
+        yield (
+            "words",
+            dict(
+                text=w["ko"],
+                meaning=w["zh"],
+                reading=w["hanja"],
+                example=w["example"],
+                source=source,
+            ),
+        )
+    for g in course["grammar"]:
+        yield (
+            "grammar",
+            dict(
+                text=g["name"],
+                meaning=g["meaning"],
+                rule=g["rule"],
+                example=g["examples"][0],
+                source=source,
+            ),
+        )
+    for x in (
+        course["reading"]["lines"]
+        + [w["example"] for w in course["words"]]
+        + [e for g in course["grammar"] for e in g["examples"]]
+    ):
+        yield "sentences", dict(text=x["ko"], meaning=x["zh"], source=source)
+
+
+@lru_cache(maxsize=22)
+def stock(code):
+    result = []
+    for i in (0, 1):
+        c = sample(code, i)
+        result.extend(content(c, label(code) + " · " + c["topic"]))
+    for w in builtin(code).values():
+        if w["source"] == "扩展词汇":
+            result.append(
+                (
+                    "words",
+                    dict(
+                        text=w["word"],
+                        meaning=w["meaning"],
+                        reading=w["reading"],
+                        source=label(code),
+                    ),
+                )
+            )
+    return result
+
+
+def pool(s, day):
+    code = s.info["track"]
+    courses = s.scalars(
+        select(Lesson).filter_by(profile=s.info["profile"]).order_by(Lesson.day.desc())
+    ).all()
+    for row in courses:
+        if row.day == day:
+            yield from content(row.body, row.body["topic"])
+    yield from stock(code)
+    for w in collection(s).values():
+        if w.get("custom"):
+            yield (
+                "words",
+                dict(
+                    text=w["word"],
+                    meaning=w["meaning"],
+                    reading=w["reading"],
+                    source=w["source"],
+                ),
+            )
+    for row in courses:
+        if row.day != day:
+            yield from content(row.body, row.body["topic"])
+    # Same language only. Neighbouring levels supply extra material when needed.
+    codes = [c for c in TRACKS if c[:2] == code[:2]]
+    for other in sorted(
+        codes,
+        key=lambda c: (
+            TRACKS[c][1] != TRACKS[code][1],
+            abs(codes.index(c) - codes.index(code)),
+        ),
+    ):
+        if other != code:
+            yield from stock(other)
+
+
+def commit(s):
+    try:
+        s.commit()
+    except (IntegrityError, StaleDataError):
+        s.rollback()
+        raise HTTPException(409, "清单刚刚发生变化，请重新打开。")
+
+
+def generate(s, day, settings, refresh=False):
+    profile = s.info["profile"]
+    row = s.scalar(select(Daily).filter_by(profile=profile, day=day))
+    targets = {k: getattr(settings, k) for k in KINDS}
+    if row and not refresh and row.data["targets"] == targets:
+        commit(s)
+        return row
+    seen = {}
+    for old in s.scalars(
+        select(Daily)
+        .filter(Daily.profile == profile, Daily.day < day)
+        .order_by(Daily.day)
+    ):
+        for k in KINDS:
+            for item in old.data[k]:
+                seen[item["uid"]] = (old.day, item.get("review", {}))
+    banks = defaultdict(dict)
+    for k, item in pool(s, day):
+        uid = identity(k, item["text"])
+        banks[k].setdefault(uid, dict(**item, uid=uid))
+    data = {"targets": targets}
+    for k in KINDS:
+        prior = row.data[k] if row else []
+        keep = [x for x in prior if x.get("done")]
+        if not refresh:
+            keep.extend(x for x in prior if not x.get("done"))
+        kept = {x["uid"] for x in keep}
+        candidates = [x for uid, x in banks[k].items() if uid not in kept]
+        candidates.sort(key=lambda x: seen.get(x["uid"], ("", {}))[0])
+        for x in candidates:
+            if x["uid"] in seen:
+                x["repeat"] = True
+                x["review"] = seen[x["uid"]][1]
+        data[k] = (keep + candidates)[
+            : max(targets[k], sum(bool(x.get("done")) for x in keep))
+        ]
+    if row:
+        row.data = data
+    else:
+        row = Daily(profile=profile, day=day, data=data)
+        s.add(row)
+    commit(s)
+    return row
+
+
+def rate(s, day, r):
+    if r.day != day:
+        raise HTTPException(409, "日期已变更，请重新打开今日清单。")
+    row = s.scalar(select(Daily).filter_by(profile=s.info["profile"], day=day))
+    if not row:
+        raise HTTPException(404, "没有今日清单。")
+    items = list(row.data[r.kind])
+    for i, x in enumerate(items):
+        if x["uid"] != r.uid:
+            continue
+        items[i] = {
+            **x,
+            "done": True,
+            "review": schedule(x.get("review", {}), r.rating),
+        }
+        row.data = {**row.data, r.kind: items}
+        commit(s)
+        return items[i]
+    raise HTTPException(409, "清单已调整，请刷新后再试。")

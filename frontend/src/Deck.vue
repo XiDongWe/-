@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import RubyText from "./RubyText.vue";
 import { ref, computed, onMounted, onUnmounted, nextTick, watch } from "vue";
 import {
   Trash2,
@@ -328,8 +329,11 @@ onUnmounted(() => {
           </button>
           <button class="rowbody" @click="start([c])">
             <span
-              ><strong :lang="currentTrack.lang">{{ c.word }}</strong
-              ><small>{{ c.reading }}</small></span
+              ><strong :lang="currentTrack.lang"
+                ><RubyText :text="c.word" :hint="c.reading" /></strong
+              ><small v-if="currentTrack.lang !== 'ja'">{{
+                c.reading
+              }}</small></span
             >
             <span
               >{{ c.meaning }}<small>{{ c.source }}</small></span
@@ -393,7 +397,7 @@ onUnmounted(() => {
       <div class="study" v-if="current">
         <small>{{ currentTrack.title }} · {{ current.source }}</small>
         <h1 v-if="shown || mode === '翻卡'" :lang="currentTrack.lang">
-          {{ current.word }}
+          <RubyText :text="current.word" :hint="current.reading" />
         </h1>
         <h2 v-else>
           {{ mode === "听写" ? "听发音，写出单词" : current.meaning }}
@@ -420,7 +424,7 @@ onUnmounted(() => {
                 check();
               "
             >
-              {{ v }}
+              <RubyText :text="v" />
             </button>
           </div>
           <form v-else @submit.prevent="check" class="wrapline">
@@ -448,7 +452,9 @@ onUnmounted(() => {
         </template>
         <template v-else>
           <h2>{{ current.meaning }}</h2>
-          <p v-if="current.reading" class="blue">{{ current.reading }}</p>
+          <p v-if="current.reading && currentTrack.lang !== 'ja'" class="blue">
+            {{ current.reading }}
+          </p>
           <div v-if="currentTrack.lang === 'ko'" class="wrapline">
             <span class="parts" v-for="x in splitWord(current.word)"
               >{{ x.char }} ·
@@ -460,7 +466,7 @@ onUnmounted(() => {
             v-if="current.example"
             @click="play([current.example.ko], 1)"
           >
-            {{ current.example.ko }}<Volume2 /><small>{{
+            <RubyText :text="current.example.ko" /><Volume2 /><small>{{
               current.example.zh
             }}</small>
           </button>

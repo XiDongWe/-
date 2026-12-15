@@ -4,11 +4,15 @@ cd /d "%~dp0"
 if not exist ".venv\Scripts\python.exe" (
   py -3 -m venv .venv || python -m venv .venv || goto fail
 )
-if not exist ".venv\haru-installed" (
+if exist ".venv\haru-installed" (
+  .venv\Scripts\python.exe -c "import sudachipy, sudachidict_small" >nul 2>&1 && goto frontend
+)
+(
   .venv\Scripts\python.exe -m pip --version >nul 2>&1 || .venv\Scripts\python.exe -m ensurepip || goto fail
   .venv\Scripts\python.exe -m pip install --disable-pip-version-check -r requirements.txt || goto fail
   type nul > .venv\haru-installed
 )
+:frontend
 pushd frontend
 if not exist node_modules\.bin\vite.cmd call npm.cmd ci --no-audit --no-fund
 if not exist dist\index.html call npm.cmd run build
