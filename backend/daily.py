@@ -12,6 +12,7 @@ from sqlalchemy.orm.exc import StaleDataError
 from .db import Daily, Lesson
 from .tracks import TRACKS, label, sample
 from .cards import collection, builtin, token
+from . import review
 from .review import schedule
 
 KINDS = ("words", "grammar", "sentences")
@@ -27,6 +28,7 @@ class Rating(BaseModel):
     day: str
     kind: Literal["words", "grammar", "sentences"]
     uid: str = Field(max_length=64)
+    due_only: bool = False
     rating: int = Field(ge=1, le=4)
 
 
@@ -131,6 +133,37 @@ def commit(s):
         raise HTTPException(409, "清单刚刚发生变化，请重新打开。")
 
 
+def entries(data, kind):
+    yield from data[kind]
+    yield from data.get("reviewed", {}).get(kind, [])
+
+
+def due(s, day):
+    # A later rating supersedes earlier snapshots without editing past days.
+    latest = {k: {} for k in KINDS}
+    for row in s.scalars(
+        select(Daily)
+        .filter(Daily.profile == s.info["profile"], Daily.day <= day)
+        .order_by(Daily.day)
+    ):
+        for k in KINDS:
+            for x in entries(row.data, k):
+                if x.get("done") and x.get("review"):
+                    latest[k][x["uid"]] = x
+    cutoff = review.now().isoformat()
+    return {
+        k: sorted(
+            [
+                dict(x, repeat=True, done=False)
+                for x in items.values()
+                if x["review"]["due"] <= cutoff
+            ],
+            key=lambda x: x["review"]["due"],
+        )
+        for k, items in latest.items()
+    }
+
+
 def generate(s, day, settings, refresh=False):
     profile = s.info["profile"]
     row = s.scalar(select(Daily).filter_by(profile=profile, day=day))
@@ -145,19 +178,22 @@ def generate(s, day, settings, refresh=False):
         .order_by(Daily.day)
     ):
         for k in KINDS:
-            for item in old.data[k]:
+            for item in entries(old.data, k):
                 seen[item["uid"]] = (old.day, item.get("review", {}))
     banks = defaultdict(dict)
     for k, item in pool(s, day):
         uid = identity(k, item["text"])
         banks[k].setdefault(uid, dict(**item, uid=uid))
     data = {"targets": targets}
+    if row and "reviewed" in row.data:
+        data["reviewed"] = row.data["reviewed"]
     for k in KINDS:
         prior = row.data[k] if row else []
         keep = [x for x in prior if x.get("done")]
         if not refresh:
             keep.extend(x for x in prior if not x.get("done"))
         kept = {x["uid"] for x in keep}
+        kept.update(x["uid"] for x in data.get("reviewed", {}).get(k, []))
         candidates = [x for uid, x in banks[k].items() if uid not in kept]
         candidates.sort(key=lambda x: seen.get(x["uid"], ("", {}))[0])
         for x in candidates:
@@ -182,6 +218,18 @@ def rate(s, day, r):
     row = s.scalar(select(Daily).filter_by(profile=s.info["profile"], day=day))
     if not row:
         raise HTTPException(404, "没有今日清单。")
+    if r.due_only:
+        prior = next((x for x in due(s, day)[r.kind] if x["uid"] == r.uid), None)
+        if not prior:
+            raise HTTPException(409, "这条内容已复习，请刷新清单。")
+        if not any(x["uid"] == r.uid for x in row.data[r.kind]):
+            reviewed = dict(row.data.get("reviewed", {}))
+            items = [x for x in reviewed.get(r.kind, []) if x["uid"] != r.uid]
+            item = dict(prior, done=True, review=schedule(prior["review"], r.rating))
+            reviewed[r.kind] = [*items, item]
+            row.data = {**row.data, "reviewed": reviewed}
+            commit(s)
+            return item
     items = list(row.data[r.kind])
     for i, x in enumerate(items):
         if x["uid"] != r.uid:

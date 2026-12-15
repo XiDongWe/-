@@ -56,3 +56,56 @@ def test_daily(client, monkeypatch):
     assert len(today()["words"]) == 20
     assert change(40, 10, 30).is_success
     assert len(today()["sentences"]) == 30
+
+
+def test_due_queue(client, monkeypatch):
+    from backend import review
+    from datetime import datetime, timedelta, timezone
+
+    clock = datetime(2026, 10, 1, 8, tzinfo=timezone.utc)
+    monkeypatch.setattr(review, "now", lambda: clock)
+    monkeypatch.setattr(main, "today", lambda: clock.date().isoformat())
+    client.headers["X-Track"] = "ja-1"
+    first = client.post("/api/daily", json={}).json()
+
+    def due():
+        return client.get("/api/daily/due").json()
+
+    def grade(k, n, repeat=True):
+        return client.post(
+            "/api/daily/rate",
+            json=dict(
+                day=main.today(),
+                kind=k,
+                uid=first[k][0]["uid"],
+                rating=n,
+                due_only=repeat,
+            ),
+        )
+
+    for k in KINDS:
+        assert grade(k, 1, False).is_success
+    assert not any(due().values())
+    clock += timedelta(minutes=10)
+    assert all(len(due()[k]) == 1 for k in KINDS)
+    assert grade("words", 4).is_success
+    assert grade("words", 4).status_code == 409
+    clock += timedelta(days=1)
+    assert client.post("/api/daily", json={}).is_success
+    assert not due()["words"]
+    for k in ("grammar", "sentences"):
+        assert grade(k, 2).json()["review"]["reviews"] == 2
+    assert not any(due().values())
+    changed = client.put(
+        "/api/daily/targets", json=dict(words=21, grammar=3, sentences=6)
+    ).json()
+    assert changed["reviewed"]["grammar"][0]["done"]
+    assert not any(x.get("done") for x in changed["grammar"])
+    assert (
+        client.get("/api/daily/history").json()[1]["grammar"][0]["review"]["reviews"]
+        == 1
+    )
+    clock += timedelta(days=1)
+    assert len(due()["grammar"]) == 1
+    client.headers["X-Track"] = "en-4"
+    assert not any(due().values())

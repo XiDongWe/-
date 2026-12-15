@@ -36,9 +36,24 @@ type Item = {
   review?: { rating: number; reviews: number; due: string };
 };
 type Plan = Record<Kind, Item[]> & {
+  reviewed?: Partial<Record<Kind, Item[]>>;
   day: string;
   targets: Record<Kind, number>;
 };
+const due = ref<Record<Kind, Item[]>>({
+  words: [],
+  grammar: [],
+  sentences: [],
+});
+const reviewing = ref(false),
+  reveal = ref(false);
+let revision = 0;
+async function updateDue() {
+  if (p.history) return;
+  const id = ++revision;
+  const data = await api("daily/due");
+  if (alive && id === revision) due.value = data;
+}
 const s = useStudy();
 const names = ["单词", "语法", "句子"],
   ratings = ["不认识", "模糊", "认识", "熟练"];
@@ -61,7 +76,10 @@ const active = computed(
 );
 const done = (a: Item[]) => a.filter((x) => x.done).length;
 const rows = computed(() =>
-  (active.value?.[kind.value] || []).filter(
+  (reviewing.value
+    ? due.value[kind.value]
+    : active.value?.[kind.value] || []
+  ).filter(
     (x) =>
       (!weak.value || (x.review?.rating || 5) < 3) &&
       [x.text, x.meaning, x.reading || "", x.source]
@@ -71,7 +89,10 @@ const rows = computed(() =>
   ),
 );
 const current = computed(
-  () => rows.value.find((x) => x.uid === selected.value) || rows.value[0],
+  () =>
+    rows.value.find((x) => x.uid === selected.value) ||
+    (!date.value && rows.value.find((x) => !x.done)) ||
+    rows.value[0],
 );
 const sound = (x: Item) =>
   kind.value === "grammar" && x.example ? x.example.ko : x.text;
@@ -80,7 +101,21 @@ const group = computed(() =>
     ? rows.value.filter((x) => picked.value.includes(x.uid))
     : rows.value,
 );
-watch([date, query, weak], () => {
+watch(
+  () => current.value?.uid,
+  () => {
+    reveal.value = false;
+  },
+);
+watch(hidden, () => {
+  reveal.value = false;
+});
+function switchMode() {
+  reviewing.value = !reviewing.value;
+  date.value = query.value = "";
+  weak.value = reveal.value = false;
+}
+watch([date, query, weak, reviewing], () => {
   stop();
   picked.value = [];
   selected.value = "";
@@ -92,6 +127,7 @@ async function load() {
     const result: Plan = await api("daily", {});
     if (!alive) return;
     plan.value = result;
+    await updateDue();
     if (!p.compact)
       pastDays.value = (await api("daily/history")).filter(
         (d: Plan) => d.day !== result.day,
@@ -116,6 +152,7 @@ async function save() {
     plan.value = data;
     Object.assign(s.settings, data.targets);
     modal.value?.close();
+    reviewing.value = false;
     date.value = "";
     selected.value = "";
     picked.value = [];
@@ -141,13 +178,21 @@ async function rate(n: number) {
       kind: kind.value,
       uid: c.uid,
       rating: n,
+      due_only: reviewing.value,
     });
     stop();
-    Object.assign(c, item);
+    ++revision;
+    const k = kind.value;
+    const same = plan.value[k].find((x) => x.uid === c.uid);
+    if (same) Object.assign(same, item);
+    due.value[k] = due.value[k].filter((x) => x.uid !== c.uid);
+    picked.value = picked.value.filter((uid) => uid !== c.uid);
+    reveal.value = false;
     if (next) selected.value = next.uid;
     else warn("已保存本条记录");
   } catch (e: any) {
     warn(e.message);
+    await updateDue().catch(() => {});
   } finally {
     saving.value = false;
   }
@@ -156,7 +201,10 @@ function dayCheck() {
   if (document.hidden || !plan.value || saving.value || modal.value?.open)
     return;
   const d = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
-  if (d !== plan.value.day) location.reload();
+  if (d !== plan.value.day) {
+    if (!document.querySelector("dialog[open]") && !playing.value)
+      location.reload();
+  } else updateDue().catch(() => {});
 }
 onMounted(() => {
   load();
@@ -198,6 +246,7 @@ onUnmounted(() => {
           @click="emit('open', i + 2)"
         >
           {{ names[i] }}
+          <b class="due" v-if="due[k].length">待复习 {{ due[k].length }}</b>
           <strong
             >{{ done(plan[k]) }}<small> / {{ plan[k].length }}</small></strong
           >
@@ -216,18 +265,36 @@ onUnmounted(() => {
           <b>{{ d.day }}</b><span v-for="(k, i) in kinds"
             >{{ names[i] }} {{ done(d[k]) }} / {{ d[k].length }}</span
           >
+          <small v-if="d.reviewed"
+            >额外复习
+            {{
+              kinds.reduce((sum, k) => sum + (d.reviewed?.[k]?.length || 0), 0)
+            }}
+            条</small
+          >
         </div>
       </template>
       <template v-else-if="active">
         <div class="tools">
-          <select v-model="date" aria-label="学习日期">
+          <button
+            :disabled="saving"
+            :class="reviewing ? 'primary' : 'soft'"
+            :aria-pressed="reviewing"
+            @click="switchMode"
+          >
+            {{ reviewing ? "返回今日清单" : "到期复习 · " + due[kind].length }}
+          </button>
+          <select v-if="!reviewing" v-model="date" aria-label="学习日期">
             <option value="">今天</option>
             <option v-for="d in pastDays" :value="d.day">{{ d.day }}</option>
           </select>
           <input type="search" placeholder="搜索原文或释义" v-model="query" />
           <label><input type="checkbox" v-model="weak" /> 薄弱项</label>
           <label><input type="checkbox" v-model="hidden" /> 隐藏释义</label>
-          <span class="muted"
+          <span v-if="reviewing" class="muted"
+            >剩余 {{ due[kind].length }} 条 · 最早到期优先</span
+          >
+          <span v-else class="muted"
             >已学 {{ done(active[kind]) }} / {{ active[kind].length }}</span
           >
         </div>
@@ -245,7 +312,10 @@ onUnmounted(() => {
           <p v-if="currentTrack.lang !== 'ja' && current.reading" class="muted">
             {{ current.reading }}
           </p>
-          <template v-if="!hidden"
+          <button v-if="hidden" class="soft" @click="reveal = !reveal">
+            {{ reveal ? "收起释义" : "查看释义" }}
+          </button>
+          <template v-if="!hidden || reveal"
             ><b>{{ current.meaning }}</b>
             <p v-if="current.rule">{{ current.rule }}</p></template
           >
@@ -255,9 +325,10 @@ onUnmounted(() => {
             @click="play([current.example.ko], 1)"
           >
             <Volume2 /><span
-              ><RubyText :text="current.example.ko" /><small v-if="!hidden">{{
-                current.example.zh
-              }}</small></span
+              ><RubyText :text="current.example.ko" /><small
+                v-if="!hidden || reveal"
+                >{{ current.example.zh }}</small
+              ></span
             >
           </button>
           <div class="tools">
@@ -275,7 +346,8 @@ onUnmounted(() => {
           </div>
           <small v-if="current.review"
             >已评 {{ current.review.reviews }} 次 ·
-            {{ ratings[current.review.rating - 1] }} · 下次复习
+            {{ ratings[current.review.rating - 1] }} ·
+            {{ reviewing ? "原定复习" : "下次复习" }}
             {{ new Date(current.review.due).toLocaleString("zh-CN") }}</small
           >
         </div>
@@ -301,7 +373,10 @@ onUnmounted(() => {
             }}
           </button>
         </div>
-        <p class="muted" v-if="!rows.length">当前没有匹配的条目。</p>
+        <p class="muted" v-if="reviewing && !due[kind].length">
+          当前没有到期内容。可以返回今日清单继续学习。
+        </p>
+        <p class="muted" v-else-if="!rows.length">当前没有匹配的条目。</p>
         <div
           class="unit"
           v-for="x in rows"
@@ -404,6 +479,10 @@ onUnmounted(() => {
 .tiles button:hover,
 .unit.active {
   background: var(--tint);
+}
+.due {
+  color: var(--blue);
+  font-size: 12px;
 }
 .tiles strong {
   display: block;

@@ -167,6 +167,11 @@ def change_targets(data: daily.Targets, s=Depends(session)):
     return dict(day=row.day, **row.data)
 
 
+@app.get("/api/daily/due")
+def daily_due(s=Depends(session)):
+    return daily.due(s, today())
+
+
 @app.get("/api/daily/history")
 def daily_history(s=Depends(session)):
     return [
