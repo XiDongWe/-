@@ -69,6 +69,10 @@ interface Day {
   correct: number;
 }
 export async function api(path: string, data?: object, method = "POST") {
+  if (window.HaruDevice) {
+    const { deviceApi } = await import("./device");
+    return deviceApi(path, data, method);
+  }
   const res = await fetch(
     "/api/" + path,
     data

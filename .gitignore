@@ -14,3 +14,10 @@ Haru.zip
 .env.*
 !.env.example
 .ruff_cache/
+release/
+*.jks
+*.keystore
+*.apk
+*.idsig
+*.p12
+build/

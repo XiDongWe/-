@@ -52,11 +52,15 @@ async function one(text: string, id: number) {
   const remote = voice.value === "remote",
     key = voice.value + text;
   if (!clips.has(key)) {
-    const res = await fetch("/api/sound", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "X-Study": "1" },
-      body: JSON.stringify({ text, remote, male: voice.value === "male" }),
-    });
+    const res = window.HaruDevice
+      ? await (
+          await import("./device")
+        ).deviceAudio(text, remote, voice.value === "male")
+      : await fetch("/api/sound", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-Study": "1" },
+          body: JSON.stringify({ text, remote, male: voice.value === "male" }),
+        });
     if (id !== seq) return;
     if (res.status === 404 && !remote) return speak(text, id);
     if (!res.ok) throw Error((await res.json()).detail);

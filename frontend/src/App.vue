@@ -159,6 +159,40 @@ async function load() {
   ready.value = true;
 }
 onMounted(() => run(load));
+if (window.HaruDevice) {
+  Object.assign(window, {
+    haruPause: () => {
+      stop();
+      void flush();
+    },
+    haruBack: () => {
+      if (guide.value) {
+        guide.value = null;
+        return true;
+      }
+      const dismiss = document.querySelector<HTMLButtonElement>(
+        ".veil .dialog button",
+      );
+      if (dismiss) {
+        dismiss.click();
+        return true;
+      }
+      if (menu.value) {
+        menu.value = false;
+        return true;
+      }
+      if (detail.value) {
+        go(origin.value);
+        return true;
+      }
+      if (page.value !== 0) {
+        go(0);
+        return true;
+      }
+      return false;
+    },
+  });
+}
 watch(dark, (v) => (localStorage.theme = v ? "dark" : "light"));
 const isLibrary = computed(() => page.value >= 2 && page.value <= 6);
 function top() {

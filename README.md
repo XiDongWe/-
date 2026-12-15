@@ -2,6 +2,24 @@
 
 个人使用的韩语第一阶段应用。Vue 3、TypeScript、Vite、Tailwind CSS、Pinia、ECharts，后端使用 FastAPI、SQLAlchemy、Pydantic 和 SQLite。课程和学习记录保存在运行服务的电脑上。
 
+## 手机和电脑独立应用
+
+本地构建产物在 release 目录，不随源码提交。
+
+- **vivo 安卓**　将 Haru-vivo.apk 传到手机并用系统安装器打开。使用 Android 8.0 或以上版本和更新的 Android System WebView。应用包含本地入门课、拼读图及 250 段音频，无需运行电脑服务。学习数据在应用私有 SQLite 中，卸载会清除。AI 和在线语音需在手机上另行配置可信 HTTPS 服务。密钥由安卓端通过 Android Keystore 保护。
+- **Windows**　双击 Haru.exe 打开独立窗口，需要 Microsoft Edge WebView2 运行时。程序在本机回环地址启动服务，关闭窗口后退出。在本项目的 release 文件夹启动时沿用项目数据库。单独复制到其他文件夹使用时，默认数据库位于 %LOCALAPPDATA%\Haru\study.sqlite。移动 EXE 前请留意数据库位置。
+- 两个应用独立保存记录，不进行云同步。Windows 包未进行商业代码签名，安卓为本地个人签名。请保留 %LOCALAPPDATA%\Haru\Signing 中的签名文件和口令，后续覆盖安装需要相同的签名。不要将该目录发送给别人。
+
+构建需先完成下方 Python 依赖安装和前端构建。在项目根目录执行以下命令。
+
+```powershell
+.venv\Scripts\python -m pip install pyinstaller pywebview
+.\apps\windows.ps1
+.venv\Scripts\python apps\android.py
+```
+
+安卓构建还需要 JDK 17，Android SDK Platform 35 和 Build Tools 35.0.0。可配置 ANDROID_HOME 或单独指定 HARU_TOOLS 和 HARU_ANDROID_JAR。构建脚本会检查签名、对齐和包内音频。Windows 测试可指定独立的 STUDY_DB，并通过 Haru.exe --smoke 验证页面、入门课与本地声音。
+
 ## Windows 快速开始
 
 1. 在源码目录双击 **start.cmd**。新环境建议先安装 Python 3.12（含 py 启动器）和 Node.js 22.12+。首次安装依赖需要联网。保留命令窗口。
