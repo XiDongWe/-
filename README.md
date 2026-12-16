@@ -46,6 +46,18 @@
 
 首页显示各类待复习数量。进入相应学习库，点「到期复习」即可按到期先后练习。第一次自评「不认识」约 10 分钟后再练，「模糊」约 1 天后，「认识」约 2 天后，「熟练」约 8 天后。复习会更新下一次时间，保留旧日期的记录。清单外的复习单独统计，若同一条也在今日清单中，只需评一次。
 
+### Windows 离线词典
+
+桌面版把 `lexicon.sqlite` 与 `Haru.exe` 放在同一文件夹。请保留两者。词典文件约 286 MiB，仅读取，不写入学习记录。词典缺失时会提示并保留学习库检索。Android 仍使用 2.2 查词界面。
+
+右上角查词区分词头、读音、词典活用形、中文反查和推测原形。日语由 Sudachi 辅助还原，韩语结合词典活用形与常见词尾推测，英语按词典变形表匹配。部分词形有多种分析，结果以词条和语境共同判断。仅有前缀或相似结果时需手动选择。点击 AI 分析才发送查询词、路线和填写的上下文，服务额度及本地缓存与讲解共用。练习语料、中文参考与 AI 结果单独标注。
+
+- 韩语使用 [韩国国立国语院韩国语基础词典](https://krdict.korean.go.kr/) 的 [2026-06-19 XML 快照](https://github.com/spellcheck-ko/korean-dict-nikl/tree/42c0d01889f34536e9cf94fe57f62bd2055b1bde/krdict)，提取词头、读音、活用、义项、汉语译文及部分例句，转为 SQLite，翻译部分词性。原数据和改编部分遵循 [CC BY-SA 2.0 KR](https://creativecommons.org/licenses/by-sa/2.0/kr/)。未收录原站音频。
+- 日语使用 [JMdict © Electronic Dictionary Research and Development Group](https://www.edrdg.org/edrdg/licence.html)，通过 [scriptin/jmdict-simplified](https://github.com/scriptin/jmdict-simplified/releases/tag/3.6.2%2B20261215195728) 获取 2026-12-15 日英版。按写法和读音展开，筛选适用义项，部分标签汉化。原数据和改编部分遵循 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)。日语义项为英文，部分词头另附中文维基词典参考，详见 [学习库来源](backend/bank/NOTICE.md)。索引记录数含不同读音与写法。
+- 英语采用 [ECDICT](https://github.com/skywind3000/ECDICT/tree/39cfb9672c0906b63569e0453c2e6abfb9ab182a)，提取读音、释义和词形，按 MIT 许可使用。完整许可随词典保存在 meta 表，切换到英语后可展开「词典来源与许可」阅读。
+
+在项目根目录执行 `.venv\Scripts\python apps\build_lexicon.py` 可重新生成索引。首次构建联网获取数据并核对 apps/lexicon_hashes.json。Windows 打包脚本自动检查词典是否存在并构建专用前端。单独调试桌面界面时，在 frontend 目录运行 `npm run build -- --config vite.windows.ts`。生成的词典及程序不提交 Git。
+
 ### 查词与关联练习（2.2）
 
 点击右上角放大镜，输入当前语种的原文、中文释义或已有读音。日语支持假名互查。可查本地题库、当前路线课程和导入词。阅读时先点原文查看句内注释，再点「查词 ↗」继续查询。部分变形词只能得到相近结果，可以换成词典原形再试。词条支持朗读和加入当前路线分级词卡，已有的词不会重复加入。没有配套例句时可手动在本地句库中按文本找例句。

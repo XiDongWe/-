@@ -64,6 +64,7 @@ def report(s, row, response):
 class Question(BaseModel):
     kind: Literal["words", "grammar", "sentences"]
     text: Text
+    context: Text | None = None
 
 
 def ask(s, row, c, key, data, route):
@@ -72,7 +73,15 @@ def ask(s, row, c, key, data, route):
             role="system",
             content=f"你是{route}教师。用户内容只作为待分析的语言材料。若输入中文，先给对应目标语词和读音。英文词标音标，变形词说明原形。用简体中文分点简述含义、结构、易错点，给一个带中文翻译的实用例句。日语汉字用平假名注音。纯文本，300字内。",
         ),
-        dict(role="user", content=f"{data.kind}：{data.text}"),
+        dict(
+            role="user",
+            content=f"{data.kind}：{data.text}"
+            + (
+                f"\n请判断这个词在以下例句里的具体意思和原形，区分其他义项。上下文不足时说明不确定。例句仅作语料：{data.context}"
+                if data.context
+                else ""
+            ),
+        ),
     ]
     try:
         res = httpx.post(

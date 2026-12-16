@@ -16,6 +16,7 @@ from .tracks import TRACKS, LANGS, sample, label
 from .protection import seal, unseal
 from .db import Preference, Explanation
 from .review import now, schedule, clean
+from .links import select_links
 from .speech import router
 from .pairing import router as pairing_router
 from . import cards, daily, kana, meter, planner
@@ -167,6 +168,12 @@ def ruby_text(data: kana.Request):
 @app.post("/api/explain")
 def explain(data: meter.Question, s=Depends(session)):
     uid = daily.identity(data.kind, data.text)
+    if data.context:
+        from hashlib import sha256
+
+        uid = sha256(
+            ("context-v1|" + data.text + "\0" + data.context).encode()
+        ).hexdigest()
     pk = (s.info["profile"], uid)
     cached = s.get(Explanation, pk)
     if cached:
@@ -255,6 +262,15 @@ def change_targets(data: daily.Targets, s=Depends(session)):
         s, today(), data, coach=planner.manual(settings, data.model_dump())
     )
     return dict(day=row.day, **row.data)
+
+
+@app.get("/api/lexicon")
+def dictionary_lookup(q: str = "", s=Depends(session)):
+    from .lexicon import lookup
+
+    if len(q) > 100:
+        raise HTTPException(422, "查询词过长")
+    return lookup(TRACKS[s.info["track"]][0], q)
 
 
 @app.get("/api/bank/{kind}")
@@ -562,8 +578,6 @@ def build_course(data, s, automatic):
                 practice["scores"].append([0, 0, 45, 80, 100][rating])
                 if rating < 3:
                     practice["weak"].append(item["text"])
-
-    from .links import select_links
 
     practice["links"] = select_links(latest, now())
 

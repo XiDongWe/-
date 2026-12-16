@@ -24,6 +24,14 @@ try {
   await search.fill("学校");
   await dict.locator(".body h2").waitFor();
   await snap("search-korean");
+  const indexed = await dict.getByText(/韩国国立国语院/).count();
+  if (indexed) {
+    await search.fill("샀어요");
+    await dict.locator(".body h2").getByText("사다").waitFor();
+    await search.fill("xzz_haru_unknown");
+    await dict.getByText(/没有找到/).waitFor();
+    assert.equal(await dict.locator(".body h2").count(), 0);
+  }
   await btn("关闭查词").click();
   await btn("拼读图").click();
   const popup = p.getByRole("dialog");
@@ -190,6 +198,15 @@ try {
     if (language === "英语") await snap("english");
   }
   await switchTo("日语", "N1", "日语 · JLPT N1");
+  if (indexed) {
+    await btn("查词").click();
+    await search.fill("食べました");
+    await dict.locator(".body h2 rt").filter({ hasText: "た" }).waitFor();
+    await dict.locator(".body h2").filter({ hasText: /食たべる/ }).waitFor();
+    await dict.getByText(/JMdict/).first().waitFor();
+    await snap("win-JMdict");
+    await btn("关闭查词").click();
+  }
   await p.locator(".now strong").getByText("休館").waitFor();
   await p.locator(".now rt").getByText("きゅうかん").waitFor();
   await btn("今天的状态").waitFor();
@@ -282,6 +299,14 @@ try {
   await p.keyboard.press("Escape");
   await p.locator(".now strong").getByText("合意").waitFor();
   await switchTo("英语", "四级", "英语 · CET 四级");
+  if (indexed) {
+    await btn("查词").click();
+    await search.fill("学校");
+    await dict.locator(".body h2").filter({ hasText: "school" }).waitFor();
+    await dict.getByText(/ECDICT/).first().waitFor();
+    await snap("win-ECDICT");
+    await btn("关闭查词").click();
+  }
   await btn("听写练习").click();
   await popup.locator("input").fill("improv");
   await btn("检查拼写").click();

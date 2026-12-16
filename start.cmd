@@ -15,7 +15,7 @@ if exist ".venv\haru-installed" (
 :frontend
 pushd frontend
 if not exist node_modules\.bin\vite.cmd call npm.cmd ci --no-audit --no-fund
-if not exist dist\index.html call npm.cmd run build
+if not exist dist\index.html call npm.cmd run build -- --config vite.windows.ts
 if not exist dist\index.html goto fail
 popd
 .venv\Scripts\python.exe -m backend.db || goto fail

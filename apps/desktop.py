@@ -66,6 +66,7 @@ def launch():
         try:
             if "--smoke" in sys.argv:
                 import urllib.request
+                import urllib.parse
                 import json
                 import hashlib
 
@@ -82,6 +83,17 @@ def launch():
                     )
                     == 22
                 )
+                if getattr(sys, "frozen", False):
+                    for lang, term in [
+                        ("ko", "학교"),
+                        ("ja", "食べました"),
+                        ("en", "went"),
+                    ]:
+                        req = urllib.request.Request(
+                            url + "api/lexicon?q=" + urllib.parse.quote(term),
+                            headers={"X-Track": lang},
+                        )
+                        assert json.load(urllib.request.urlopen(req))["entries"]
                 assert len(json.load(urllib.request.urlopen(url + "api/cards"))) == 33
                 daily_request = urllib.request.Request(
                     url + "api/daily",
