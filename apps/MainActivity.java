@@ -1,6 +1,9 @@
 package app.haru.study;
 
 import android.app.Activity;
+import android.speech.tts.TextToSpeech;
+import android.speech.tts.UtteranceProgressListener;
+import android.content.pm.PackageManager;
 import android.os.Bundle;
 import android.os.Build;
 import android.view.*;
@@ -20,6 +23,7 @@ import java.util.*;
 import java.util.concurrent.*;
 import javax.crypto.*;
 import javax.crypto.spec.GCMParameterSpec;
+import javax.crypto.spec.SecretKeySpec;
 import javax.net.ssl.HttpsURLConnection;
 import org.json.*;
 
@@ -29,6 +33,21 @@ public final class MainActivity extends Activity {
     private WebView web;
     private SQLiteDatabase db;
     private SharedPreferences prefs;
+    private PermissionRequest recording;
+    private TextToSpeech tts;
+    private volatile boolean ttsReady;
+    private void speechDone(String id,boolean ok){
+        runOnUiThread(()->{if(!isDestroyed())web.evaluateJavascript("window.haruSpeechDone?.("+JSONObject.quote(id)+","+ok+")",null);});
+    }
+    @Override public void onRequestPermissionsResult(int code,String[] names,int[] grants){
+        super.onRequestPermissionsResult(code,names,grants);
+        if(code==20 && recording!=null){
+            if(grants.length>0 && grants[0]==PackageManager.PERMISSION_GRANTED)
+                recording.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});
+            else recording.deny();
+            recording=null;
+        }
+    }
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -36,6 +55,17 @@ public final class MainActivity extends Activity {
         db=openOrCreateDatabase("haru.sqlite",MODE_PRIVATE,null);
         db.execSQL("CREATE TABLE IF NOT EXISTS courses(day TEXT PRIMARY KEY,body TEXT NOT NULL)");
         db.execSQL("CREATE TABLE IF NOT EXISTS history(id INTEGER PRIMARY KEY,day TEXT,event TEXT,at TEXT DEFAULT CURRENT_TIMESTAMP)");
+        db.execSQL("CREATE TABLE IF NOT EXISTS study(k TEXT PRIMARY KEY,body TEXT NOT NULL)");
+        tts=new TextToSpeech(this,status->{
+            if(status!=TextToSpeech.SUCCESS || tts==null || isDestroyed())return;
+            tts.setOnUtteranceProgressListener(new UtteranceProgressListener(){
+                public void onStart(String id){}
+                public void onDone(String id){speechDone(id,true);}
+                public void onError(String id){speechDone(id,false);}
+                public void onStop(String id,boolean interrupted){speechDone(id,false);}
+            });
+            ttsReady=true;
+        });
         FrameLayout root=new FrameLayout(this);
         root.setBackgroundColor(0xffe6f5ff);
         web=new WebView(this);
@@ -53,7 +83,20 @@ public final class MainActivity extends Activity {
         config.setAllowFileAccess(false);
         config.setAllowContentAccess(false);
         config.setMediaPlaybackRequiresUserGesture(false);
-        web.setWebChromeClient(new WebChromeClient());
+        web.setWebChromeClient(new WebChromeClient(){
+            @Override public void onPermissionRequest(PermissionRequest req){
+                if(recording!=null||!ORIGIN.equals(req.getOrigin().toString().replaceAll("/+$","")+"/")||
+                    !Arrays.asList(req.getResources()).contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE)){req.deny();return;}
+                if(checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED){
+                    req.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});return;
+                }
+                recording=req;
+                requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO},20);
+            }
+            @Override public void onPermissionRequestCanceled(PermissionRequest req){
+                if(recording==req)recording=null;
+            }
+        });
         web.setWebViewClient(new WebViewClient(){
             @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){
                 return !r.getUrl().toString().equals(ORIGIN);
@@ -85,6 +128,7 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onPause(){web.evaluateJavascript("window.haruPause?.()",null);super.onPause();}
     @Override protected void onDestroy(){
+        if(tts!=null){tts.stop();tts.shutdown();}
         io.shutdownNow();
         web.destroy();
         db.close();
@@ -123,10 +167,110 @@ public final class MainActivity extends Activity {
     }
 
     public final class Device {
+        @JavascriptInterface public boolean speak(String id,String lang,String text,float speed){
+            if(!ttsReady || tts.setLanguage(Locale.forLanguageTag(lang))<0)return false;
+            tts.setSpeechRate(speed);
+            return tts.speak(text,TextToSpeech.QUEUE_FLUSH,null,id)==TextToSpeech.SUCCESS;
+        }
+        @JavascriptInterface public void silence(){if(ttsReady)tts.stop();}
+        @JavascriptInterface public String group(String prefix){
+            StringBuilder out=new StringBuilder("[");
+            try(Cursor c=db.rawQuery("SELECT body FROM study WHERE k GLOB ? ORDER BY k",new String[]{prefix+"*"})){
+                while(c.moveToNext()){
+                    if(out.length()>1)out.append(',');
+                    out.append(c.getString(0));
+                }
+            }
+            return out.append(']').toString();
+        }
+        @JavascriptInterface public String lookup(String key){
+            try(Cursor c=db.rawQuery("SELECT body FROM study WHERE k=?",new String[]{key})){
+                return c.moveToFirst()?c.getString(0):"";
+            }
+        }
+        @JavascriptInterface public boolean put(String key,String body){
+            try{
+                db.execSQL("INSERT OR REPLACE INTO study(k,body) VALUES(?,?)",new Object[]{key,body});
+                return true;
+            }catch(Exception e){return false;}
+        }
+        @JavascriptInterface public void sync(int id,String address,String pass){
+            io.execute(()->{
+                String value="",error="";
+                try{ value=exchange(address,pass); }
+                catch(Exception e){error="连接失败。请确认同一局域网、电脑地址、配对码和有效期。";}
+                String call="window.haruReply("+id+","+JSONObject.quote(value)+","+JSONObject.quote(error)+")";
+                runOnUiThread(()->{if(!isDestroyed())web.evaluateJavascript(call,null);});
+            });
+        }
+        private String exchange(String address,String pass)throws Exception{
+            if(!address.matches("[0-9.]+:[0-9]{1,5}")||!pass.matches("[A-Z2-9]{20}"))throw new IOException();
+            String[] parts=address.split(":");
+            InetAddress ip=InetAddress.getByName(parts[0]);
+            if(!ip.isSiteLocalAddress()||!ip.getHostAddress().equals(parts[0]))throw new IOException();
+            JSONObject routes=new JSONObject();
+            List<String> codes=new ArrayList<>();
+            try(BufferedReader reader=new BufferedReader(new InputStreamReader(getAssets().open("routes.json"),StandardCharsets.UTF_8))){
+                JSONArray list=new JSONArray(reader.readLine());
+                for(int i=0;i<list.length();i++){
+                    String code=list.getJSONObject(i).getString("code");
+                    codes.add(code);
+                    String cards=lookup("cards/"+code);
+                    routes.put(code,new JSONObject().put("courses",new JSONArray(read(code.equals("ko")?"*":code+"/*")))
+                        .put("plans",new JSONArray(group("daily/"+code+"/"))).put("cards",new JSONArray(cards.isEmpty()?"[]":cards)));
+                }
+            }
+            byte[] raw=new JSONObject().put("routes",routes).toString().getBytes(StandardCharsets.UTF_8);
+            int limit=12*1024*1024;
+            if(raw.length+16>limit)throw new IOException();
+            SecretKeySpec key=new SecretKeySpec(MessageDigest.getInstance("SHA-256").digest(pass.getBytes(StandardCharsets.UTF_8)),"AES");
+            JSONObject result;
+            try(Socket socket=new Socket()){
+                socket.connect(new InetSocketAddress(ip,Integer.parseInt(parts[1])),7000);
+                socket.setSoTimeout(30000);
+                DataInputStream in=new DataInputStream(socket.getInputStream());
+                DataOutputStream out=new DataOutputStream(socket.getOutputStream());
+                byte[] nonce=new byte[12],iv=new byte[12],reply=new byte[12];
+                in.readFully(nonce);
+                new SecureRandom().nextBytes(iv);
+                Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
+                cipher.init(Cipher.ENCRYPT_MODE,key,new GCMParameterSpec(128,iv));
+                cipher.updateAAD("haru-in".getBytes(StandardCharsets.UTF_8));cipher.updateAAD(nonce);
+                byte[] body=cipher.doFinal(raw);
+                out.writeInt(body.length);out.write(iv);out.write(body);out.flush();
+                in.readFully(reply);
+                int size=in.readInt();if(size<16||size>limit)throw new IOException();
+                byte[] response=new byte[size];in.readFully(response);
+                cipher.init(Cipher.DECRYPT_MODE,key,new GCMParameterSpec(128,reply));
+                cipher.updateAAD("haru-out".getBytes(StandardCharsets.UTF_8));cipher.updateAAD(nonce);cipher.updateAAD(iv);
+                result=new JSONObject(new String(cipher.doFinal(response),StandardCharsets.UTF_8));
+            }
+            JSONObject merged=result.getJSONObject("routes");
+            db.beginTransaction();
+            try{
+                for(String code:codes){
+                    if(!merged.has(code))continue;
+                    JSONObject route=merged.getJSONObject(code);
+                    JSONArray courses=route.getJSONArray("courses"),plans=route.getJSONArray("plans");
+                    for(int i=0;i<courses.length();i++){
+                        JSONObject c=courses.getJSONObject(i);
+                        String day=(code.equals("ko")?"":code+"/")+c.getString("day");
+                        db.execSQL("INSERT OR REPLACE INTO courses(day,body) VALUES(?,?)",new Object[]{day,c.toString()});
+                    }
+                    for(int i=0;i<plans.length();i++){
+                        JSONObject p=plans.getJSONObject(i);
+                        if(!put("daily/"+code+"/"+p.getString("day"),p.toString()))throw new IOException();
+                    }
+                    if(!put("cards/"+code,route.getJSONArray("cards").toString()))throw new IOException();
+                }
+                db.setTransactionSuccessful();
+            }finally{db.endTransaction();}
+            result.remove("routes");return result.toString();
+        }
         @JavascriptInterface public String read(String day){
-            boolean all="*".equals(day);
+            boolean all=day.endsWith("*");
             StringBuilder out=new StringBuilder();
-            try(Cursor c=db.rawQuery("SELECT body FROM courses "+(all?"ORDER BY day":"WHERE day=?"),all?null:new String[]{day})){
+            try(Cursor c=db.rawQuery("SELECT body FROM courses "+(all?"WHERE day GLOB ? ORDER BY day":"WHERE day=?"),new String[]{day.equals("*")?"[0-9]*":day})){
                 while(c.moveToNext()){
                     if(out.length()>0)out.append(',');
                     out.append(c.getString(0));
@@ -185,7 +329,10 @@ public final class MainActivity extends Activity {
         String secret=unseal(conf.getString("credential"));
         JSONObject payload=new JSONObject().put("model",conf.getString("model"));
         if(audio)payload.put("input",input.getString("input")).put("voice",conf.getString("voice")).put("response_format","mp3");
-        else payload.put("messages",input.getJSONArray("messages"));
+        else {
+            payload.put("messages",input.getJSONArray("messages"));
+            if(input.has("max_tokens"))payload.put("max_tokens",input.getInt("max_tokens"));
+        }
         URL url=new URL(conf.getString("url")+(audio?"/audio/speech":"/chat/completions"));
         HttpsURLConnection conn=(HttpsURLConnection)url.openConnection();
         try{
@@ -207,9 +354,11 @@ public final class MainActivity extends Activity {
                 }
             }
             if(audio)return Base64.encodeToString(buffer.toByteArray(),Base64.NO_WRAP);
-            String text=new JSONObject(buffer.toString("UTF-8")).getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content");
+            JSONObject response=new JSONObject(buffer.toString("UTF-8"));
+            String text=response.getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content");
             if(text.contains(secret))throw new IOException();
-            return text;
+            JSONObject usage=response.optJSONObject("usage");
+            return new JSONObject().put("content",text).put("tokens",usage==null?-1:usage.optInt("total_tokens",-1)).toString();
         }finally{conn.disconnect();}
     }
 }

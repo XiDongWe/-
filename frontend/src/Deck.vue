@@ -203,6 +203,7 @@ function key(e: KeyboardEvent) {
     if (shown.value && /^[1-4]$/.test(e.key)) rate(Number(e.key));
   }
 }
+const mobile = !!window.HaruDevice;
 function exportRows() {
   const quote = (v: string) => {
     const safe = /^[=+@\-]/.test(v.trimStart()) ? "'" + v : v;
@@ -250,6 +251,7 @@ onUnmounted(() => {
           <button
             class="soft"
             :disabled="busy || !rows.length"
+            v-if="!mobile"
             @click="exportRows"
             title="导出当前筛选出的单词、释义及读音"
           >

@@ -12,7 +12,12 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from backend.main import preview
+from backend.main import card
+from backend.tracks import TRACKS, LANGS, label
+from backend.cards import builtin
+from backend.daily import stock
+from backend.offline_bank import BANK, band, load
+from backend.kana import ruby, KANJI
 from backend.models import Course
 
 sdk = Path(os.getenv("ANDROID_HOME", Path.home() / "AppData/Local/Android/Sdk"))
@@ -74,15 +79,64 @@ with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as tmp:
     res.mkdir(parents=True)
     shutil.copy(ROOT / "apps/haru.png", res)
     assets = build / "assets"
-    shutil.copytree(ROOT / "frontend/dist", assets)
+    subprocess.run(
+        ["npm.cmd", "run", "build", "--", "--outDir", str(assets), "--emptyOutDir"],
+        cwd=ROOT / "frontend",
+        check=True,
+        env=env,
+    )
     shutil.copytree(ROOT / "backend/audio", assets / "audio")
-    for name, obj in [
-        ("starter", preview()),
-        ("course-schema", Course.model_json_schema()),
-    ]:
+    shutil.copy(BANK / "NOTICE.md", assets / "NOTICE.md")
+
+    def bundle(name, obj):
         (assets / (name + ".json")).write_text(
-            json.dumps(obj, ensure_ascii=False), encoding="utf-8"
+            json.dumps(obj, ensure_ascii=False, separators=(",", ":")), encoding="utf8"
         )
+
+    bundle("course-schema", Course.model_json_schema())
+    tracks = []
+    readings = {}
+
+    def annotate(text, hint=""):
+        if KANJI.search(text) and (hint or text not in readings):
+            readings[text] = ruby(text, hint)
+
+    for code, (lang, track, level) in TRACKS.items():
+        tracks.append(
+            dict(
+                code=code,
+                lang=lang,
+                language=LANGS[lang],
+                track=track,
+                level=level,
+                title=label(code),
+                band=band(code),
+            )
+        )
+        bundle(
+            "route-" + code,
+            dict(
+                lessons=[card(code, i) for i in range(2)],
+                cards=list(builtin(code).values()),
+                stock=stock(code),
+            ),
+        )
+        if lang == "ja":
+            for kind, x in stock(code):
+                annotate(x["text"], x.get("reading", ""))
+                if x.get("example"):
+                    annotate(x["example"]["ko"])
+    bundle("routes", tracks)
+    for lang in LANGS:
+        for kind in ("words", "grammar", "sentences", "drills"):
+            rows = load(lang, kind)
+            bundle(lang + "-" + kind, rows)
+            if lang == "ja":
+                for x in rows:
+                    annotate(x["text"])
+                    if x.get("example"):
+                        annotate(x["example"]["ko"])
+    bundle("readings", readings)
     aapt = tools / "aapt2.exe"
     run(aapt, "compile", "--dir", build / "res", "-o", build / "res.zip")
     run(
@@ -147,7 +201,11 @@ with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as tmp:
     with zipfile.ZipFile(apk) as z:
         assert z.testzip() is None
         assert "assets/index.html" in z.namelist() and "classes.dex" in z.namelist()
+        assert all(f"assets/route-{code}.json" in z.namelist() for code in TRACKS)
         audio = ROOT / "backend/audio"
-        expected = {"assets/audio/" + p.relative_to(audio).as_posix() for p in audio.rglob("*.mp3")}
+        expected = {
+            "assets/audio/" + p.relative_to(audio).as_posix()
+            for p in audio.rglob("*.mp3")
+        }
         assert expected and expected == {p for p in z.namelist() if p.endswith(".mp3")}
     print(apk)

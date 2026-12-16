@@ -23,6 +23,7 @@ watch(text, () => {
   error.value = "";
 });
 onMounted(() => modal.value?.showModal());
+const mobile = !!window.HaruDevice;
 async function file(event: Event) {
   const el = event.target as HTMLInputElement;
   const f = el.files?.[0];
@@ -85,6 +86,7 @@ async function submit() {
         时会向该服务发送朗读文本。
       </p>
       <input
+        v-if="!mobile"
         type="file"
         aria-label="选择词表文件"
         :disabled="busy"

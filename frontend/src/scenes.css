@@ -247,3 +247,118 @@ body:has(.app.dark[data-scene]) {
     font-size: 12px;
   }
 }
+
+@media (max-width: 825px) {
+  .android .homegrid {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 14px;
+  }
+  .android .homegrid .rail {
+    display: contents;
+  }
+  .android .homegrid .intro {
+    order: -4;
+  }
+  .android .homegrid .rail > [role="status"] {
+    order: -3;
+  }
+  .android .homegrid .dailyset {
+    order: -2;
+  }
+  .android .homegrid .practice {
+    order: -1;
+  }
+  .android .homegrid .dailyset,
+  .android .homegrid .practice {
+    min-width: 0;
+  }
+  .android .dailyset .tools {
+    gap: 9px;
+  }
+  .android .dailyset .studybox {
+    padding: 13px;
+  }
+  .android .dailyset .studybox > .between {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .android .dailyset .studybox small {
+    overflow-wrap: anywhere;
+  }
+  .android .dailyset .tools input[type="search"] {
+    max-width: 100%;
+  }
+  .android .dailyset .unit {
+    gap: 7px;
+  }
+  .android .dailyset .line {
+    overflow-wrap: anywhere;
+  }
+  .android button {
+    touch-action: manipulation;
+  }
+}
+
+/* Older Android WebViews do not resolve color-mix in gradients. */
+.android[data-scene],
+.android [data-scene] {
+  --ink: var(--deep);
+  --sub: #516477;
+  --tint: var(--pale);
+  --hover: #f6f8fb;
+  --stroke: var(--glow);
+  --line: #d9e3ea;
+  --veil: #ffffffe0;
+}
+.android.dark[data-scene],
+.android.dark [data-scene] {
+  --ink: var(--pale);
+  --sub: #c1cbdd;
+  --tint: #ffffff12;
+  --hover: #ffffff0c;
+  --line: #ffffff25;
+  --card: #172339;
+  --veil: var(--night);
+  --shade: #0c182447;
+}
+.android .skyline::before {
+  background:
+    linear-gradient(0deg, var(--bg), transparent 35%),
+    linear-gradient(90deg, var(--veil), transparent 57%),
+    linear-gradient(var(--shade), var(--shade)),
+    var(--scene) var(--pan-x) var(--pan-y) / cover no-repeat,
+    var(--bg);
+}
+.android .deck {
+  background: var(--gradient);
+}
+.android .skyline .lang,
+.android .course-start,
+.android .skyline .headright > button:not(.lang) {
+  background: var(--card);
+  border-color: transparent;
+}
+.android .picker .languages button[data-scene] {
+  background:
+    linear-gradient(0deg, var(--veil), #ffffff40),
+    var(--scene) 83% center/cover;
+}
+@media (max-width: 700px) {
+  .android .skyline::before {
+    background:
+      linear-gradient(0deg, var(--bg) 6%, transparent 48%),
+      linear-gradient(90deg, var(--veil), transparent 78%),
+      linear-gradient(var(--shade), var(--shade)),
+      var(--scene) 80% 12px / auto 235px no-repeat,
+      var(--bg);
+  }
+  .android .skyline .intro {
+    min-height: 150px;
+  }
+  .android .skyline .intro h1 {
+    max-width: 70%;
+    font-size: 23px;
+  }
+}

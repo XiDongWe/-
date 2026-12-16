@@ -121,7 +121,7 @@ function finishPractice() {
   go(page.value);
 }
 import TrackPicker from "./TrackPicker.vue";
-import { currentTrack, choices, desktop, greetings } from "./tracks";
+import { currentTrack, choices, greetings } from "./tracks";
 import { update as refreshVoices } from "./player";
 const picking = ref(false),
   switching = ref(false);
@@ -187,6 +187,7 @@ async function changeTrack(code: string) {
   switching.value = false;
 }
 import Daily from "./Daily.vue";
+import PairDevices from "./PairDevices.vue";
 const archive = ref(false);
 import Practice from "./Practice.vue";
 import Lesson from "./Lesson.vue";
@@ -194,6 +195,7 @@ import { guide, openGuide } from "./hangul";
 import Pronunciation from "./Pronunciation.vue";
 const Deck = defineAsyncComponent(() => import("./Deck.vue"));
 const Trend = defineAsyncComponent(() => import("./Trend.vue"));
+const mobile = !!window.HaruDevice;
 const s = useStudy();
 const nav = [
   ["学习首页", House],
@@ -303,7 +305,7 @@ async function run(f: () => Promise<void>) {
   }
 }
 async function load() {
-  if (desktop) {
+  {
     const tracks = await api("tracks");
     choices.value = tracks.options;
     currentTrack.value = tracks.options.find(
@@ -322,8 +324,8 @@ async function load() {
   if (!speech.value.configured && voice.value === "remote")
     voice.value = "auto";
   form.value = { ...s.settings };
-  if (desktop && !s.current) await refreshCatalog();
-  else if (!s.days.length) preview.value = await api("starter");
+  if (!s.current) await refreshCatalog();
+
   month.value = s.today.slice(0, 7);
   ready.value = true;
   void autoCourse();
@@ -335,7 +337,7 @@ async function autoCourse() {
   const id = ++autoSeq;
   autoStatus.value = "";
   const prefs = s.settings;
-  if (!desktop) return;
+
   const code = currentTrack.value.code;
   if (prefs.planning !== "fixed") {
     autoStatus.value = "正在安排今天的学习…";
@@ -394,7 +396,6 @@ async function autoCourse() {
 onMounted(() => run(load));
 setInterval(async () => {
   if (
-    !desktop ||
     !ready.value ||
     document.hidden ||
     page.value ||
@@ -419,6 +420,25 @@ if (window.HaruDevice) {
       void flush();
     },
     haruBack: () => {
+      const dialog = document.querySelector<HTMLDialogElement>("dialog[open]");
+      if (dialog) {
+        if (dialog.dispatchEvent(new Event("cancel", { cancelable: true })))
+          dialog.close();
+        return true;
+      }
+      if (picking.value) {
+        picking.value = false;
+        return true;
+      }
+      if (room.value) {
+        room.value = false;
+        stop();
+        return true;
+      }
+      if (training.value) {
+        void finishPractice();
+        return true;
+      }
       if (guide.value) {
         guide.value = null;
         return true;
@@ -466,7 +486,6 @@ function setCards(all: { review: { due?: string; rating?: number } }[]) {
   cardClock.value = Date.now();
 }
 async function cardSummary() {
-  if (!desktop) return;
   try {
     setCards(await api("cards"));
   } catch {
@@ -482,11 +501,11 @@ function go(n: number, group = "全部") {
   run(async () => {
     await flush();
     await s.home();
-    if (desktop && !s.current && (n === 0 || n === 1)) await refreshCatalog();
+    if (!s.current && (n === 0 || n === 1)) await refreshCatalog();
     if (n === 0) await cardSummary();
     if (n >= 2 && n <= 6) s.library = await api("library");
     if (n === 9) {
-      if (desktop) s.settings = await api("settings");
+      s.settings = await api("settings");
       form.value = { ...s.settings };
       speech.value = await api("speech");
       key.value = ttsKey.value = "";
@@ -600,7 +619,7 @@ function save() {
       voice.value = "auto";
     localStorage.voice = voice.value;
     localStorage.speed = rate.value;
-    if (desktop) await api("daily", {});
+    await api("daily", {});
     warn("设置已保存");
     void autoCourse();
   });
@@ -647,7 +666,11 @@ const initial = computed<Part>(() =>
 const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟");
 </script>
 <template>
-  <div class="app" :class="{ dark }" :data-scene="currentTrack.lang">
+  <div
+    class="app"
+    :class="{ dark, android: mobile }"
+    :data-scene="currentTrack.lang"
+  >
     <ListeningRoom
       v-if="room"
       :courses="catalog"
@@ -682,7 +705,7 @@ const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟
             <component :is="icon" />{{ name }}
           </button>
           <button
-            v-if="n === 2 && desktop"
+            v-if="n === 2"
             :disabled="busy"
             @click="go(10)"
             :class="{ active: page === 10 }"
@@ -729,10 +752,9 @@ const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟
             class="lang"
             :disabled="busy"
             aria-label="切换语言和等级"
-            @click="desktop ? (picking = true) : go(9)"
+            @click="picking = true"
           >
-            <Languages />{{ desktop ? currentTrack.title : "韩语"
-            }}<ChevronDown />
+            <Languages />{{ currentTrack.title }}<ChevronDown />
           </button>
           <button :title="dark ? '浅色模式' : '深色模式'" @click="dark = !dark">
             <Sun v-if="dark" /><Moon v-else />
@@ -784,7 +806,7 @@ const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟
                       : "开始今日学习"
                 }}<ArrowRight />
               </button>
-              <button v-if="desktop" class="course-start" @click="openRoom">
+              <button class="course-start" @click="openRoom">
                 <Headphones />听读练习室
               </button>
             </div>
@@ -804,12 +826,10 @@ const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟
             <h2>今日课程</h2>
             <p class="empty">
               {{
-                desktop
-                  ? "本路线的内置主题课已学完。今日清单已更新，可继续练习单词、语法和句子。"
-                  : "今天还没有课程。"
+                "本路线的内置主题课已学完。今日清单已更新，可继续练习单词、语法和句子。"
               }}
             </p>
-            <div v-if="desktop" class="flex gap-2 flex-wrap mb-4">
+            <div class="flex gap-2 flex-wrap mb-4">
               <button class="soft" @click="historyDay(s.days.at(-1)!.day)">
                 回顾上一课</button
               ><button class="soft" @click="go(2)">打开单词库</button>
@@ -821,7 +841,6 @@ const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟
               {{ autoStatus }}
             </p>
             <Daily
-              v-if="desktop"
               :key="currentTrack.code"
               :revision="dailyVersion"
               @review="go($event, 'due')"
@@ -870,7 +889,7 @@ const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟
                   v-if="course && completed(course, k) === size(course, k)"
                 /><ChevronRight v-else />
               </button>
-              <div v-if="desktop" class="quick-practice">
+              <div class="quick-practice">
                 <button v-if="course" class="soft" @click="practice('today')">
                   <Headphones />听写练习
                 </button>
@@ -878,10 +897,7 @@ const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟
                   <RefreshCw />复习 {{ s.due.length }}
                 </button>
               </div>
-              <p
-                v-if="desktop && !s.due.length && s.nextDue"
-                class="muted schedule"
-              >
+              <p v-if="!s.due.length && s.nextDue" class="muted schedule">
                 下次复习
                 {{
                   new Date(s.nextDue).toLocaleString("zh-CN", {
@@ -893,7 +909,6 @@ const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟
                 }}
               </p>
               <button
-                v-if="desktop"
                 class="link blue"
                 @click="
                   go(
@@ -918,7 +933,7 @@ const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟
                         : "查看全部词卡"
                 }}<ChevronRight />
               </button>
-              <p v-if="desktop && course && !course.id" class="muted schedule">
+              <p v-if="course && !course.id" class="muted schedule">
                 进入练习将保存此课。也可先<button @click="go(1)">
                   生成 AI 课
                 </button>
@@ -950,13 +965,9 @@ const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟
             </section>
           </div>
         </div>
-        <Deck
-          v-else-if="desktop && page === 10"
-          :key="cardFilter"
-          :initial="cardFilter"
-        />
+        <Deck v-else-if="page === 10" :key="cardFilter" :initial="cardFilter" />
         <div v-else-if="isLibrary">
-          <div class="flex gap-2 mb-4" v-if="desktop && page <= 4">
+          <div class="flex gap-2 mb-4" v-if="page <= 4">
             <button
               :class="archive ? 'soft' : 'primary'"
               @click="archive = false"
@@ -969,22 +980,18 @@ const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟
               课程归档
             </button>
           </div>
-          <button
-            v-if="desktop && page === 2"
-            class="soft mb-4"
-            @click="go(10)"
-          >
+          <button v-if="page === 2" class="soft mb-4" @click="go(10)">
             <Layers />分级词卡与导入
           </button>
           <button
-            v-if="desktop && page === 6"
+            v-if="page === 6"
             class="soft mb-4"
             @click="practice('mistakes')"
           >
             错词专项听写
           </button>
           <Daily
-            v-if="desktop && page <= 4 && !archive"
+            v-if="page <= 4 && !archive"
             :key="page"
             :section="page"
             :start-review="dueStart"
@@ -1051,7 +1058,7 @@ const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟
           </section>
         </template>
         <template v-else-if="page === 7">
-          <Daily v-if="desktop" history @open="go($event)" @plan="go(9)" />
+          <Daily history @open="go($event)" @plan="go(9)" />
           <section class="panel stack calendar">
             <div class="between">
               <button @click="flip(-1)"><ChevronLeft /></button>
@@ -1094,9 +1101,7 @@ const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟
         <template v-else-if="page === 8">
           <section class="panel stack">
             <h2>学习统计 · {{ currentTrack.title }}</h2>
-            <p v-if="desktop">
-              听写与拼写 · 答对 {{ s.writing[0] }} / {{ s.writing[1] }} 题
-            </p>
+            <p>听写与拼写 · 答对 {{ s.writing[0] }} / {{ s.writing[1] }} 题</p>
             <p>
               学习 {{ studied.size }} 天 · 连续 {{ streak }} 天 · 共
               {{ time(totals[3]) }}
@@ -1113,6 +1118,7 @@ const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟
           <Trend />
         </template>
         <form v-else-if="page === 9" @submit.prevent="save">
+          <PairDevices />
           <section class="panel stack">
             <h2><Headphones />语音设置</h2>
             <div class="fields">
@@ -1139,9 +1145,17 @@ const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟
               >
             </div>
             <p class="muted">
-              内置课自带音频。其他课程默认使用系统语音，当前检测到
-              {{ voices.length }} 个{{ currentTrack.language }}声音。STT
-              未配置。
+              内置课程自带录音。其他内容默认用系统语音朗读。
+              <span v-if="mobile"
+                >如果没有声音，请在手机的文字转语音设置中安装{{
+                  currentTrack.language
+                }}语音包，或选用自定义 TTS。</span
+              >
+              <span v-else
+                >当前检测到 {{ voices.length }} 个{{
+                  currentTrack.language
+                }}声音。</span
+              >
             </p>
             <button
               type="button"
@@ -1179,7 +1193,7 @@ const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟
           </section>
           <section class="panel stack">
             <h2>学习计划 · {{ currentTrack.title }}</h2>
-            <label v-if="desktop"
+            <label
               >每日安排
               <select v-model="form.planning">
                 <option value="ai">AI 自适应规划</option>
@@ -1187,21 +1201,16 @@ const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟
                 <option value="fixed">固定学习量</option>
               </select>
             </label>
-            <p class="muted" v-if="desktop && form.planning !== 'fixed'">
+            <p class="muted" v-if="form.planning !== 'fixed'">
               下方数量是每日上限。按目标时长、近 7
               天完成率、掌握情况和到期复习调整。首页可临时改今天的时间与精力。
             </p>
-            <p class="muted" v-if="desktop && form.planning === 'ai'">
+            <p class="muted" v-if="form.planning === 'ai'">
               配置密钥后，每条路线每天首次进入时自动请求一次规划，发送学习目标、时间、各项统计和最多
               10
               条薄弱内容。手动重排另计一次。未配置或服务不可用时使用本地规划。自动生成主题课是独立开关。
             </p>
-            <button
-              v-if="desktop"
-              class="soft"
-              type="button"
-              @click="picking = true"
-            >
+            <button class="soft" type="button" @click="picking = true">
               切换语言和等级
             </button>
             <div class="fields">
@@ -1217,9 +1226,9 @@ const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟
                   type="number"
                   required
                   min="1"
-                  :max="desktop ? 10 : 5"
+                  max="10"
                   v-model.number="form.grammar" /></label
-              ><label v-if="desktop"
+              ><label
                 >每日句子<input
                   type="number"
                   required
@@ -1232,19 +1241,10 @@ const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟
                   required
                   min="5"
                   max="180"
-                  v-model.number="form.minutes" /></label
-              ><label v-if="!desktop"
-                >学习难度<select v-model="form.level">
-                  <option v-if="!['初级', '中级', '高级'].includes(form.level)">
-                    {{ form.level }}
-                  </option>
-                  <option>初级</option>
-                  <option>中级</option>
-                  <option>高级</option>
-                </select></label
-              >
+                  v-model.number="form.minutes"
+              /></label>
             </div>
-            <p v-if="desktop" class="muted">
+            <p class="muted">
               已完成项目会保留。每日单词 1–40 个、语法 1–10 个、句子 1–30
               句。已保存的主题课不变，新 AI 课按今日计划生成。
             </p>
@@ -1269,7 +1269,7 @@ const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟
             <label
               ><input type="checkbox" v-model="clear" /> 清除 AI 密钥</label
             >
-            <template v-if="desktop">
+            <div class="stack">
               <label
                 ><input type="checkbox" v-model="form.automatic" />
                 此路线每天自动生成一课</label
@@ -1293,7 +1293,7 @@ const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟
               <p class="muted">
                 开启并保存后，当天没有课程时立即尝试一次。以后进入此路线自动出课，失败可继续离线学习。出课会向服务商发送学习目标、历史内容、薄弱项和近期成绩。单条讲解仅发送路线和选中原文，结果保存在本机。
               </p>
-            </template>
+            </div>
             <p class="muted">
               各路线共用 AI
               和语音服务，仅填写可信服务地址。修改服务地址后需重新输入对应密钥。保存后到「今日课程」生成课程。

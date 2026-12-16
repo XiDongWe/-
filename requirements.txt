@@ -8,3 +8,4 @@ pytest>=8,<10
 tzdata
 SudachiPy==0.7.0
 SudachiDict-small==20261015
+cryptography>=44,<48

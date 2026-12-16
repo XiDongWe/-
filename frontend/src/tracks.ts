@@ -8,7 +8,7 @@ export type Track = {
   level: string;
   title: string;
 };
-export const desktop = !window.HaruDevice;
+
 export const currentTrack = ref<Track>({
   code: "ko",
   lang: "ko",

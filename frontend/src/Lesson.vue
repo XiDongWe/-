@@ -22,7 +22,7 @@ const emit = defineEmits<{
 }>();
 const w = computed(() => p.c.words[p.i]),
   g = computed(() => p.c.grammar[p.i]);
-const isMobile = !!window.HaruDevice;
+
 const autoRead = ref(localStorage.autoRead === "yes");
 function toggleRead() {
   localStorage.autoRead = autoRead.value ? "yes" : "no";
@@ -126,7 +126,7 @@ function lookup(t: string, d: Record<string, string>) {
         >
       </h2>
       <p>{{ w.note }}</p>
-      <div v-if="!isMobile" class="between flex-wrap muted text-sm">
+      <div class="between flex-wrap muted text-sm">
         <label
           ><input type="checkbox" v-model="autoRead" @change="toggleRead" />
           自动朗读</label
@@ -158,7 +158,7 @@ function lookup(t: string, d: Record<string, string>) {
         <button class="soft" @click="play([w.ko, w.example.ko])">
           单词 + 例句
         </button>
-        <Recorder v-if="!isMobile" :text="w.ko" />
+        <Recorder :text="w.ko" />
       </div>
       <h3>常用搭配</h3>
       <p v-for="x in w.pairs">{{ x }}</p>

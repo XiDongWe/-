@@ -91,7 +91,7 @@ export async function api(
 ) {
   if (window.HaruDevice) {
     const { deviceApi } = await import("./device");
-    return deviceApi(path, data, method);
+    return deviceApi(path, data, method, track);
   }
   const res = await fetch(
     "/api/" + path,

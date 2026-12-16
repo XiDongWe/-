@@ -23,6 +23,7 @@ export function update() {
 }
 update();
 synth?.addEventListener("voiceschanged", update);
+let speechId = 0;
 let seq = 0,
   release = () => {};
 const audio = new Audio();
@@ -31,11 +32,38 @@ export function stop() {
   release();
   audio.pause();
   synth?.cancel();
+  window.HaruDevice?.silence();
   playing.value = "";
 }
 function speak(text: string, id: number) {
   const v =
     voices.value.find((x) => x.voiceURI === voice.value) || voices.value[0];
+  if (!v && window.HaruDevice) {
+    return new Promise<void>((resolve, reject) => {
+      if (id !== seq) return resolve();
+      const tag = String(++speechId);
+      const finish = (ok: boolean) => {
+        clearTimeout(timer);
+        window.haruSpeechDone = undefined;
+        if (ok || id !== seq) resolve();
+        else reject(Error("请在系统语音引擎安装对应语音包，或配置在线语音"));
+      };
+      const timer = window.setTimeout(() => finish(false), 60000);
+      release = () => finish(true);
+      window.haruSpeechDone = (value, ok) => {
+        if (value === tag) finish(ok);
+      };
+      if (
+        !window.HaruDevice!.speak(
+          tag,
+          locales[currentTrack.value.lang],
+          text,
+          rate.value,
+        )
+      )
+        finish(false);
+    });
+  }
   if (!v)
     throw Error("未找到当前语言声音，请安装对应语音包或在设置中配置 TTS。");
   return new Promise<void>((resolve, reject) => {

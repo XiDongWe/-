@@ -17,6 +17,7 @@ from .protection import seal, unseal
 from .db import Preference, Explanation
 from .review import now, schedule, clean
 from .speech import router
+from .pairing import router as pairing_router
 from . import cards, daily, kana, meter, planner
 import httpx
 
@@ -29,6 +30,7 @@ async def lifespan(app):
 
 app = FastAPI(title="Haru · 多语言学习", lifespan=lifespan)
 app.include_router(router)
+app.include_router(pairing_router)
 
 
 @app.middleware("http")
