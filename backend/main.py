@@ -545,6 +545,7 @@ def build_course(data, s, automatic):
         history.append({**row.body, "weak": weak, "scores": scores})
     practice = {k: set() for k in daily.KINDS}
     practice.update(scores=[], weak=[])
+    latest = {"words": {}, "grammar": {}}
     for saved in s.scalars(
         select(daily.Daily)
         .filter_by(profile=s.info["profile"])
@@ -555,10 +556,16 @@ def build_course(data, s, automatic):
                 if not item.get("done"):
                     continue
                 practice[k].add(item["text"])
+                if k in latest:
+                    latest[k][item["uid"]] = item
                 rating = item["review"]["rating"]
                 practice["scores"].append([0, 0, 45, 80, 100][rating])
                 if rating < 3:
                     practice["weak"].append(item["text"])
+
+    from .links import select_links
+
+    practice["links"] = select_links(latest, now())
 
     def before():
         nonlocal record

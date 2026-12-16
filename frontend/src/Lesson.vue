@@ -17,6 +17,7 @@ import { openGuide } from "./hangul";
 const p = defineProps<{ c: Course; part: Part; i: number; busy: boolean }>();
 const emit = defineEmits<{
   back: [];
+  search: [string];
   move: [number];
   record: [string, number, number, number[]];
 }>();
@@ -62,6 +63,7 @@ function shortcut(e: KeyboardEvent) {
 onMounted(() => window.addEventListener("keydown", shortcut));
 onUnmounted(() => window.removeEventListener("keydown", shortcut));
 const mode = ref("原文"),
+  term = ref(""),
   hint = ref(""),
   answers = ref<number[]>([]);
 const questions = computed(() =>
@@ -92,6 +94,7 @@ function submit(n: number) {
 }
 function lookup(t: string, d: Record<string, string>) {
   const k = t.replace(/[^\p{L}\p{M}]/gu, "");
+  term.value = t.replace(/^[^\p{L}\p{M}]+|[^\p{L}\p{M}]+$/gu, "");
   hint.value =
     t +
     " · " +
@@ -214,7 +217,16 @@ function lookup(t: string, d: Record<string, string>) {
           }}
         </button>
       </div>
-      <p class="hint">{{ hint || "点击原文查义，点击喇叭听句子。" }}</p>
+      <p class="hint">
+        {{ hint || "点击原文查义，点击喇叭听句子。" }}
+        <button
+          v-if="term"
+          class="blue inline-flex"
+          @click="emit('search', term)"
+        >
+          查词 ↗
+        </button>
+      </p>
       <div v-for="(line, n) in c.reading.lines" :class="{ highlight: n === i }">
         <div
           class="ko flex-wrap"

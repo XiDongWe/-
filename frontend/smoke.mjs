@@ -14,6 +14,17 @@ try {
   const snap = (name) => p.screenshot({ path: "../.temp/" + name + ".png" });
   await p.locator(".player").waitFor();
   await snap("desktop");
+  await btn("查词").click();
+  const dict = p.getByRole("dialog", { name: "查词" });
+  const search = dict.getByRole("searchbox");
+  await search.fill("약속");
+  await dict.locator(".body h2").getByText("약속").waitFor();
+  await dict.getByText("加入分级词卡").click();
+  await dict.getByText("分级词卡中已有这个词").waitFor();
+  await search.fill("学校");
+  await dict.locator(".body h2").waitFor();
+  await snap("search-korean");
+  await btn("关闭查词").click();
   await btn("拼读图").click();
   const popup = p.getByRole("dialog");
   await popup.getByText("[약쏙]", { exact: true }).waitFor();
@@ -140,6 +151,10 @@ try {
   await btn("返回").click();
   await p.locator(".task").nth(2).click();
   await btn("逐句解析").click();
+  await p.locator(".lesson .ko button").first().click();
+  await btn("查词 ↗").click();
+  assert.ok((await search.inputValue()).length > 0);
+  await btn("关闭查词").click();
   await p.locator(".option").nth(1).click();
   await p.locator(".option").nth(3).click();
   await btn("提交并完成阅读").click();
@@ -357,6 +372,42 @@ try {
   await p.setViewportSize({ width: 360, height: 800 });
   await p.locator(".memory-week").scrollIntoViewIfNeeded();
   await snap("memory-mobile");
+  await btn("查词").click();
+  await search.fill("하늘");
+  await dict.locator(".body h2").getByText("하늘").waitFor();
+  await snap("dictionary-mobile");
+  await btn("关闭查词").click();
+  await p.setViewportSize({ width: 1240, height: 800 });
+  const item = {
+    text: "약속",
+    meaning: "约定",
+    uid: "due-fixture",
+    review: {
+      rating: 1,
+      reviews: 1,
+      due: new Date().toISOString(),
+      interval: 10,
+    },
+  };
+  await p.route("**/api/daily/due", (route) =>
+    route.fulfill({ json: { words: [item], grammar: [], sentences: [] } }),
+  );
+  let grade;
+  await p.route("**/api/daily/rate", (route) => {
+    grade = route.request().postDataJSON();
+    return route.fulfill({ json: { ...item, done: true } });
+  });
+  await btn("单词库").click();
+  await btn("到期词听写").click();
+  assert.equal(await p.locator(".dailyset .unit").count(), 0);
+  await p.getByLabel("听写答案").fill("약쏙");
+  await btn("核对拼写").click();
+  await p.getByText("再巩固一下", { exact: false }).waitFor();
+  assert.equal(grade, undefined);
+  await p.getByRole("button", { name: /记录为「不认识」/ }).click();
+  await p.getByText("当前没有到期内容。", { exact: false }).waitFor();
+  assert.equal(grade.rating, 1);
+  assert.equal(grade.due_only, true);
   console.log("Browser OK");
 } finally {
   await browser.close();

@@ -8,6 +8,7 @@ import {
   watch,
 } from "vue";
 import {
+  Search,
   Layers,
   AudioLines,
   House,
@@ -187,6 +188,13 @@ async function changeTrack(code: string) {
   switching.value = false;
 }
 import Daily from "./Daily.vue";
+import Dictionary from "./Dictionary.vue";
+const dictionary = ref<InstanceType<typeof Dictionary>>();
+const deckVersion = ref(0);
+function importedWord() {
+  deckVersion.value++;
+  void cardSummary();
+}
 import PairDevices from "./PairDevices.vue";
 const archive = ref(false);
 import Practice from "./Practice.vue";
@@ -672,6 +680,11 @@ const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟
     :class="{ dark, android: mobile }"
     :data-scene="currentTrack.lang"
   >
+    <Dictionary
+      ref="dictionary"
+      :key="currentTrack.code"
+      @added="importedWord"
+    />
     <ListeningRoom
       v-if="room"
       :courses="catalog"
@@ -750,6 +763,14 @@ const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟
         </h1>
         <div class="headright">
           <button
+            class="open-dictionary"
+            title="查词"
+            aria-label="查词"
+            @click="dictionary?.open()"
+          >
+            <Search /><span>查词</span>
+          </button>
+          <button
             class="lang"
             :disabled="busy"
             aria-label="切换语言和等级"
@@ -765,6 +786,7 @@ const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟
       </header>
       <div class="wrap" v-if="ready">
         <Lesson
+          @search="dictionary?.open($event)"
           v-if="detail && s.course"
           :c="s.course"
           :part="part"
@@ -966,7 +988,11 @@ const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟
             </section>
           </div>
         </div>
-        <Deck v-else-if="page === 10" :key="cardFilter" :initial="cardFilter" />
+        <Deck
+          v-else-if="page === 10"
+          :key="cardFilter + deckVersion"
+          :initial="cardFilter"
+        />
         <div v-else-if="isLibrary">
           <div class="flex gap-2 mb-4" v-if="page <= 4">
             <button
@@ -1293,7 +1319,7 @@ const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟
                 暂停新请求。上限不包含独立语音服务，实际费用以服务商账单为准。
               </p>
               <p class="muted">
-                开启并保存后，当天没有课程时立即尝试一次。以后进入此路线自动出课，失败可继续离线学习。出课会向服务商发送学习目标、历史内容、薄弱项和近期成绩。单条讲解仅发送路线和选中原文，结果保存在本机。
+                开启并保存后，当天没有课程时立即尝试一次。以后进入此路线自动出课，失败可继续离线学习。出课会向服务商发送学习目标、历史内容、薄弱项、到期词汇和语法及近期成绩。单条讲解仅发送路线和选中原文，结果保存在本机。
               </p>
             </div>
             <p class="muted">

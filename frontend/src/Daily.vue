@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted, watch } from "vue";
+import { nextTick, ref, computed, onMounted, onUnmounted, watch } from "vue";
 import {
   SlidersHorizontal,
   Volume2,
@@ -326,6 +326,41 @@ async function save() {
     saving.value = false;
   }
 }
+const dictating = ref(false),
+  typed = ref(""),
+  checked = ref<number>(0);
+const blind = computed(
+  () =>
+    dictating.value &&
+    reviewing.value &&
+    kind.value === "words" &&
+    current.value,
+);
+watch([() => current.value?.uid, reviewing], () => {
+  typed.value = "";
+  checked.value = 0;
+  if (!reviewing.value || !current.value) dictating.value = false;
+});
+async function startDictation() {
+  date.value = "";
+  query.value = "";
+  weak.value = false;
+  assignedOnly.value = false;
+  dictating.value = true;
+  await nextTick();
+  if (current.value) play([current.value.text], 1);
+}
+function checkSpelling() {
+  if (!current.value) return;
+  const norm = (v: string) =>
+    v
+      .normalize("NFKC")
+      .replace(/’/g, "'")
+      .trim()
+      .toLowerCase()
+      .replace(/\s+/g, " ");
+  checked.value = norm(typed.value) === norm(current.value.text) ? 3 : 1;
+}
 async function rate(n: number) {
   const c = current.value;
   if (!c || !plan.value || saving.value || date.value) return;
@@ -528,14 +563,43 @@ onUnmounted(() => {
           >
             {{ reviewing ? "返回今日清单" : "到期复习 · " + due[kind].length }}
           </button>
+          <button
+            v-if="kind === 'words' && due.words.length && !blind"
+            class="soft"
+            :disabled="saving"
+            @click="
+              reviewing = true;
+              startDictation();
+            "
+          >
+            到期词听写
+          </button>
+          <button
+            v-if="blind"
+            class="soft"
+            :disabled="saving"
+            @click="
+              dictating = false;
+              checked = 0;
+              typed = '';
+              stop();
+            "
+          >
+            退出听写
+          </button>
           <select v-if="!reviewing" v-model="date" aria-label="学习日期">
             <option value="">今天</option>
             <option value="bank">全部题库</option>
             <option value="generated">AI 课程库</option>
             <option v-for="d in pastDays" :value="d.day">{{ d.day }}</option>
           </select>
-          <input type="search" placeholder="搜索原文或释义" v-model="query" />
-          <label v-if="!browsing"
+          <input
+            v-if="!blind"
+            type="search"
+            placeholder="搜索原文或释义"
+            v-model="query"
+          />
+          <label v-if="!browsing && !blind"
             ><input type="checkbox" v-model="weak" /> 薄弱项</label
           >
           <label><input type="checkbox" v-model="hidden" /> 隐藏释义</label>
@@ -563,161 +627,204 @@ onUnmounted(() => {
             >已学 {{ done(active[kind]) }} / {{ active[kind].length }}</span
           >
         </div>
-        <div class="studybox" v-if="current">
-          <div class="between">
-            <small
-              >{{ current.source }} {{ current.repeat ? " · 复习" : "" }}</small
-            >
-            <div class="tools">
-              <button class="soft" :disabled="thinking" @click="explain">
-                {{
-                  thinking
-                    ? "讲解中…"
-                    : note && noteId === current.uid
-                      ? "收起讲解"
-                      : "AI 讲解"
-                }}
-              </button>
-              <button class="soft" @click="play([sound(current)], 1)">
-                <Volume2 />{{ kind === "grammar" ? "听例句" : "朗读" }}
-              </button>
-            </div>
-          </div>
-          <h2 :lang="currentTrack.lang">
-            <RubyText :text="current.text" :hint="current.reading" />
-          </h2>
-          <p v-if="currentTrack.lang !== 'ja' && current.reading" class="muted">
-            {{ current.reading }}
-          </p>
-          <p v-if="note && noteId === current.uid" class="ai-note">
-            {{ note }}
-          </p>
-          <button v-if="hidden" class="soft" @click="reveal = !reveal">
-            {{ reveal ? "收起释义" : "查看释义" }}
+        <div v-if="blind && current" class="studybox">
+          <h2>到期词听写 · 剩余 {{ rows.length }} 个</h2>
+          <button class="soft" @click="play([current.text], 1)">
+            <Volume2 />听发音
           </button>
-          <template v-if="!hidden || reveal"
-            ><b>{{ current.meaning }}</b>
-            <p v-if="current.rule">{{ current.rule }}</p></template
-          >
-          <button
-            v-if="current.example"
-            class="example"
-            @click="play([current.example.ko], 1)"
-          >
-            <Volume2 /><span
-              ><RubyText :text="current.example.ko" /><small
-                v-if="!hidden || reveal"
-                >{{ current.example.zh }}</small
-              ></span
-            >
-          </button>
-          <div class="tools">
-            <Recorder :text="sound(current)" />
-            <template v-if="!date"
-              ><button
-                v-for="(name, i) in ratings"
-                :aria-label="name"
-                class="memory-grade"
-                :class="current.review?.rating === i + 1 ? 'primary' : 'soft'"
-                :disabled="saving"
-                @click="rate(i + 1)"
-              >
-                {{ name
-                }}<small>{{
-                  when(schedule(current.review, i + 1).interval)
-                }}</small>
-              </button></template
-            >
-          </div>
-          <small v-if="!date" class="muted"
-            >先回想再看答案。完全想不起来选「不认识」，费力想起选「模糊」。</small
-          >
-          <small v-if="current.review"
-            >已评 {{ current.review.reviews }} 次 ·
-            {{ ratings[current.review.rating - 1] }} ·
-            {{ reviewing ? "原定复习" : "下次复习" }}
-            {{ new Date(current.review.due).toLocaleString("zh-CN") }}</small
-          >
-        </div>
-        <div class="between">
-          <label
-            ><input
-              type="checkbox"
-              :checked="!!rows.length && picked.length === rows.length"
-              @change="
-                picked =
-                  picked.length === rows.length ? [] : rows.map((x) => x.uid)
-              "
-            />
-            全选 · {{ rows.length }} 条</label
-          >
-          <button
-            class="soft"
-            :disabled="!rows.length"
-            @click="playing ? stop() : play(group.map(sound))"
-          >
-            <Square v-if="playing" /><Play v-else />{{
-              playing ? "停止播放" : picked.length ? "播放所选" : "全部播放"
-            }}
-          </button>
-        </div>
-        <p class="muted" v-if="reviewing && !reviewList.length">
-          {{
-            assignedOnly ? "计划内的本组复习已完成。" : "当前没有到期内容。"
-          }}可以返回今日清单继续学习。
-        </p>
-        <p class="muted" v-else-if="!rows.length && !bankLoading">
-          {{
-            !date && !plan[kind].length
-              ? "本组新内容已学完。到期后可进入复习，也可以到内容库自由练习。"
-              : "当前没有匹配的条目。"
-          }}
-        </p>
-        <div
-          class="unit"
-          v-for="x in rows"
-          :key="x.uid"
-          :class="{ active: current === x || playing === sound(x) }"
-        >
           <input
-            type="checkbox"
-            v-model="picked"
-            :value="x.uid"
-            :aria-label="'选择 ' + x.text"
+            v-model="typed"
+            aria-label="听写答案"
+            placeholder="写下听到的单词"
+            autocomplete="off"
+            spellcheck="false"
+            :disabled="!!checked"
+            @keydown.enter.prevent="!checked && typed.trim() && checkSpelling()"
           />
           <button
-            :title="'朗读 ' + x.text"
-            @click="
-              selected = x.uid;
-              play([sound(x)], 1);
-            "
+            v-if="!checked"
+            class="primary"
+            :disabled="!typed.trim()"
+            @click="checkSpelling"
           >
-            <Volume2 />
+            核对拼写
           </button>
-          <button
-            class="line"
-            @click="
-              stop();
-              selected = x.uid;
-            "
-          >
-            <span
-              ><RubyText :text="x.text" :hint="x.reading" /><small
-                v-if="!hidden"
-                >{{ x.meaning }}</small
-              ></span
-            ><small>{{
-              browsing
-                ? "浏览"
-                : x.done && x.review
-                  ? ratings[x.review.rating - 1]
-                  : x.repeat
-                    ? "复习"
-                    : "未学"
-            }}</small
-            ><Check v-if="x.done" /><ChevronRight v-else />
-          </button>
+          <template v-else>
+            <p>
+              {{ checked === 3 ? "拼写正确" : "再巩固一下" }} ·
+              <RubyText :text="current.text" :hint="current.reading" /> ·
+              {{ current.meaning }}
+            </p>
+            <button class="primary" :disabled="saving" @click="rate(checked)">
+              记录为「{{ ratings[checked - 1] }}」 ·
+              {{ when(schedule(current.review, checked).interval) }}后复习
+            </button>
+            <small
+              >按原词拼写核对。若听到同音词或读音有误，退出听写即可改用自评。</small
+            >
+          </template>
         </div>
+        <template v-else>
+          <div class="studybox" v-if="current">
+            <div class="between">
+              <small
+                >{{ current.source }}
+                {{ current.repeat ? " · 复习" : "" }}</small
+              >
+              <div class="tools">
+                <button class="soft" :disabled="thinking" @click="explain">
+                  {{
+                    thinking
+                      ? "讲解中…"
+                      : note && noteId === current.uid
+                        ? "收起讲解"
+                        : "AI 讲解"
+                  }}
+                </button>
+                <button class="soft" @click="play([sound(current)], 1)">
+                  <Volume2 />{{ kind === "grammar" ? "听例句" : "朗读" }}
+                </button>
+              </div>
+            </div>
+            <h2 :lang="currentTrack.lang">
+              <RubyText :text="current.text" :hint="current.reading" />
+            </h2>
+            <p
+              v-if="currentTrack.lang !== 'ja' && current.reading"
+              class="muted"
+            >
+              {{ current.reading }}
+            </p>
+            <p v-if="note && noteId === current.uid" class="ai-note">
+              {{ note }}
+            </p>
+            <button v-if="hidden" class="soft" @click="reveal = !reveal">
+              {{ reveal ? "收起释义" : "查看释义" }}
+            </button>
+            <template v-if="!hidden || reveal"
+              ><b>{{ current.meaning }}</b>
+              <p v-if="current.rule">{{ current.rule }}</p></template
+            >
+            <button
+              v-if="current.example"
+              class="example"
+              @click="play([current.example.ko], 1)"
+            >
+              <Volume2 /><span
+                ><RubyText :text="current.example.ko" /><small
+                  v-if="!hidden || reveal"
+                  >{{ current.example.zh }}</small
+                ></span
+              >
+            </button>
+            <div class="tools">
+              <Recorder :text="sound(current)" />
+              <template v-if="!date"
+                ><button
+                  v-for="(name, i) in ratings"
+                  :aria-label="name"
+                  class="memory-grade"
+                  :class="current.review?.rating === i + 1 ? 'primary' : 'soft'"
+                  :disabled="saving"
+                  @click="rate(i + 1)"
+                >
+                  {{ name
+                  }}<small>{{
+                    when(schedule(current.review, i + 1).interval)
+                  }}</small>
+                </button></template
+              >
+            </div>
+            <small v-if="!date" class="muted"
+              >先回想再看答案。完全想不起来选「不认识」，费力想起选「模糊」。</small
+            >
+            <small v-if="current.review"
+              >已评 {{ current.review.reviews }} 次 ·
+              {{ ratings[current.review.rating - 1] }} ·
+              {{ reviewing ? "原定复习" : "下次复习" }}
+              {{ new Date(current.review.due).toLocaleString("zh-CN") }}</small
+            >
+          </div>
+          <div class="between">
+            <label
+              ><input
+                type="checkbox"
+                :checked="!!rows.length && picked.length === rows.length"
+                @change="
+                  picked =
+                    picked.length === rows.length ? [] : rows.map((x) => x.uid)
+                "
+              />
+              全选 · {{ rows.length }} 条</label
+            >
+            <button
+              class="soft"
+              :disabled="!rows.length"
+              @click="playing ? stop() : play(group.map(sound))"
+            >
+              <Square v-if="playing" /><Play v-else />{{
+                playing ? "停止播放" : picked.length ? "播放所选" : "全部播放"
+              }}
+            </button>
+          </div>
+          <p class="muted" v-if="reviewing && !reviewList.length">
+            {{
+              assignedOnly ? "计划内的本组复习已完成。" : "当前没有到期内容。"
+            }}可以返回今日清单继续学习。
+          </p>
+          <p class="muted" v-else-if="!rows.length && !bankLoading">
+            {{
+              !date && !plan[kind].length
+                ? "本组新内容已学完。到期后可进入复习，也可以到内容库自由练习。"
+                : "当前没有匹配的条目。"
+            }}
+          </p>
+          <div
+            class="unit"
+            v-for="x in rows"
+            :key="x.uid"
+            :class="{ active: current === x || playing === sound(x) }"
+          >
+            <input
+              type="checkbox"
+              v-model="picked"
+              :value="x.uid"
+              :aria-label="'选择 ' + x.text"
+            />
+            <button
+              :title="'朗读 ' + x.text"
+              @click="
+                selected = x.uid;
+                play([sound(x)], 1);
+              "
+            >
+              <Volume2 />
+            </button>
+            <button
+              class="line"
+              @click="
+                stop();
+                selected = x.uid;
+              "
+            >
+              <span
+                ><RubyText :text="x.text" :hint="x.reading" /><small
+                  v-if="!hidden"
+                  >{{ x.meaning }}</small
+                ></span
+              ><small>{{
+                browsing
+                  ? "浏览"
+                  : x.done && x.review
+                    ? ratings[x.review.rating - 1]
+                    : x.repeat
+                      ? "复习"
+                      : "未学"
+              }}</small
+              ><Check v-if="x.done" /><ChevronRight v-else />
+            </button>
+          </div>
+        </template>
       </template>
     </template>
     <dialog
