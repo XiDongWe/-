@@ -92,7 +92,8 @@ def test_due_queue(client, monkeypatch):
     assert grade("words", 4).status_code == 409
     clock += timedelta(days=1)
     assert client.post("/api/daily", json={}).is_success
-    assert not due()["words"]
+    assert len(due()["words"]) == 1
+    assert grade("words", 3).is_success
     for k in ("grammar", "sentences"):
         assert grade(k, 2).json()["review"]["reviews"] == 2
     assert not any(due().values())

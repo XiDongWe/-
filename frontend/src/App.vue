@@ -194,6 +194,7 @@ import Lesson from "./Lesson.vue";
 import { guide, openGuide } from "./hangul";
 import Pronunciation from "./Pronunciation.vue";
 const Deck = defineAsyncComponent(() => import("./Deck.vue"));
+const MemoryWeek = defineAsyncComponent(() => import("./MemoryWeek.vue"));
 const Trend = defineAsyncComponent(() => import("./Trend.vue"));
 const mobile = !!window.HaruDevice;
 const s = useStudy();
@@ -1115,6 +1116,7 @@ const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟
               {{ s.days.reduce((t, d) => t + d.attempts, 0) }} 题
             </p>
           </section>
+          <MemoryWeek :key="currentTrack.code" />
           <Trend />
         </template>
         <form v-else-if="page === 9" @submit.prevent="save">
@@ -1208,7 +1210,7 @@ const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟
             <p class="muted" v-if="form.planning === 'ai'">
               配置密钥后，每条路线每天首次进入时自动请求一次规划，发送学习目标、时间、各项统计和最多
               10
-              条薄弱内容。手动重排另计一次。未配置或服务不可用时使用本地规划。自动生成主题课是独立开关。
+              条薄弱内容。有记录时每七天随规划生成一次周诊断，后续规划会参考该诊断。手动重排另计一次。未配置或服务不可用时使用本地规划。自动生成主题课是独立开关。
             </p>
             <button class="soft" type="button" @click="picking = true">
               切换语言和等级

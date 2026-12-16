@@ -214,12 +214,12 @@ def generate(s, day, settings, refresh=False, *, coach=None, reset=False):
             keep.extend(x for x in prior if not x.get("done"))
         kept = {x["uid"] for x in keep}
         kept.update(x["uid"] for x in data.get("reviewed", {}).get(k, []))
-        candidates = [x for uid, x in banks[k].items() if uid not in kept]
+        candidates = [
+            x
+            for uid, x in banks[k].items()
+            if uid not in kept and not seen.get(uid, ("", {}))[1]
+        ]
         candidates.sort(key=lambda x: seen.get(x["uid"], ("", {}))[0])
-        for x in candidates:
-            if x["uid"] in seen:
-                x["repeat"] = True
-                x["review"] = seen[x["uid"]][1]
         data[k] = (keep + candidates)[
             : max(targets[k], sum(bool(x.get("done")) for x in keep))
         ]

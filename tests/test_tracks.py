@@ -55,7 +55,7 @@ def test_review(client, monkeypatch):
     clock += timedelta(minutes=11)
     assert len(client.get("/api/home").json()["due"]) == 1
     assert not client.get("/api/home", headers={"X-Track": "ja-1"}).json()["due"]
-    assert act(kind="words", rating=4)["state"]["words"]["0"]["interval"] == 7 * 1440
+    assert act(kind="words", rating=4)["state"]["words"]["0"]["interval"] == 1440
     assert not client.get("/api/home").json()["due"]
     act(kind="sentence", typed=c["reading"]["lines"][0]["ko"])
     assert client.get("/api/home").json()["writing"] == [1, 2]

@@ -13,6 +13,7 @@ import {
 import { api, useStudy } from "./store";
 import { play, stop, playing, warn } from "./player";
 import { currentTrack } from "./tracks";
+import { schedule, when, type Review } from "./memory";
 import RubyText from "./RubyText.vue";
 import Recorder from "./Recorder.vue";
 const p = defineProps<{
@@ -36,9 +37,10 @@ type Item = {
   example?: { ko: string; zh: string };
   done?: boolean;
   repeat?: boolean;
-  review?: { rating: number; reviews: number; due: string };
+  review?: Review;
 };
 type Coach = {
+  weekly?: { day: string; text: string };
   source: "manual" | "local" | "ai";
   focus: Kind;
   action: string;
@@ -107,7 +109,10 @@ const nameOf = (k: Kind) => names[kinds.indexOf(k)];
 const assignedOnly = ref(!!p.startReview);
 const assigned = (k: Kind) =>
   due.value[k].filter(
-    (x) => x.review && advice.value?.queue?.[k]?.[x.uid] === x.review.due,
+    (x) =>
+      x.review &&
+      (x.review.rating === 1 ||
+        advice.value?.queue?.[k]?.[x.uid] === x.review.due),
   );
 const reviewList = computed(() =>
   assignedOnly.value ? assigned(kind.value) : due.value[kind.value],
@@ -345,7 +350,7 @@ async function rate(n: number) {
     picked.value = picked.value.filter((uid) => uid !== c.uid);
     reveal.value = false;
     if (next) selected.value = next.uid;
-    else warn("已保存本条记录");
+    warn("下次复习 · " + when(item.review.interval) + "后");
   } catch (e: any) {
     warn(e.message);
     await updateDue().catch(() => {});
@@ -451,6 +456,10 @@ onUnmounted(() => {
             }}<span v-if="advice.reviews"> · 复习 {{ advice.reviews }} 条</span>
           </p>
           <p>{{ advice.action }}</p>
+          <details v-if="advice.weekly">
+            <summary>AI 周诊断 · 未来七天怎么练</summary>
+            <p>{{ advice.weekly.text }}</p>
+          </details>
           <details>
             <summary>为什么这样安排</summary>
             <p>{{ advice.reason }}</p>
@@ -607,14 +616,22 @@ onUnmounted(() => {
             <template v-if="!date"
               ><button
                 v-for="(name, i) in ratings"
+                :aria-label="name"
+                class="memory-grade"
                 :class="current.review?.rating === i + 1 ? 'primary' : 'soft'"
                 :disabled="saving"
                 @click="rate(i + 1)"
               >
-                {{ name }}
+                {{ name
+                }}<small>{{
+                  when(schedule(current.review, i + 1).interval)
+                }}</small>
               </button></template
             >
           </div>
+          <small v-if="!date" class="muted"
+            >先回想再看答案。完全想不起来选「不认识」，费力想起选「模糊」。</small
+          >
           <small v-if="current.review"
             >已评 {{ current.review.reviews }} 次 ·
             {{ ratings[current.review.rating - 1] }} ·
@@ -650,7 +667,11 @@ onUnmounted(() => {
           }}可以返回今日清单继续学习。
         </p>
         <p class="muted" v-else-if="!rows.length && !bankLoading">
-          当前没有匹配的条目。
+          {{
+            !date && !plan[kind].length
+              ? "本组新内容已学完。到期后可进入复习，也可以到内容库自由练习。"
+              : "当前没有匹配的条目。"
+          }}
         </p>
         <div
           class="unit"
@@ -727,7 +748,7 @@ onUnmounted(() => {
             :max="[40, 10, 30][i]"
         /></label>
         <p class="muted">
-          今日按此数量学习，已学项目保留。自适应模式下，这些数量从明天起作为上限。优先使用当前路线，数量不足时从同语种其他等级补充，用完后安排复习。已保存的主题课保持原样。
+          今日按此数量学习，已学项目保留。自适应模式下，这些数量从明天起作为上限。优先使用当前路线，数量不足时从同语种其他等级补充，学完后按到期时间复习。已保存的主题课保持原样。
         </p>
         <button class="primary" :disabled="saving">保存并调整今天</button>
       </form>
@@ -735,6 +756,17 @@ onUnmounted(() => {
   </section>
 </template>
 <style scoped>
+.memory-grade {
+  flex-direction: column;
+  gap: 2px;
+  min-width: 62px;
+  padding: 8px;
+}
+.memory-grade small {
+  font-size: 11px;
+  color: inherit;
+  opacity: 0.88;
+}
 .coach {
   display: grid;
   gap: 8px;

@@ -193,6 +193,7 @@ try {
   await btn("保存并调整今天").click();
   await btn("今日句子").click();
   await p.getByText("已学 0 / 8").waitFor();
+  await p.locator(".memory-grade").getByText("10 分钟").waitFor();
   await p.locator(".studybox rt").first().waitFor();
   await btn("熟练").click();
   await p.getByText("已学 1 / 8").waitFor();
@@ -350,6 +351,12 @@ try {
   await btn("巩固薄弱词 1").click();
   await p.locator(".rowbody").filter({ hasText: "하늘" }).waitFor();
   assert.equal(await p.locator(".rowbody").count(), 1);
+  await btn("数据统计").click();
+  await p.locator(".memory-week .forecast").waitFor();
+  assert.equal(await p.locator(".memory-week .forecast i").count(), 7);
+  await p.setViewportSize({ width: 360, height: 800 });
+  await p.locator(".memory-week").scrollIntoViewIfNeeded();
+  await snap("memory-mobile");
   console.log("Browser OK");
 } finally {
   await browser.close();
