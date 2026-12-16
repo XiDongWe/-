@@ -13,6 +13,7 @@ if exist ".venv\haru-installed" (
   type nul > .venv\haru-installed
 )
 :frontend
+if not exist frontend\public\voice\engine.js .venv\Scripts\python.exe apps\prepare_voice.py || goto fail
 pushd frontend
 if not exist node_modules\.bin\vite.cmd call npm.cmd ci --no-audit --no-fund
 if not exist dist\index.html call npm.cmd run build -- --config vite.windows.ts

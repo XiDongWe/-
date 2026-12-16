@@ -31,6 +31,7 @@ public final class MainActivity extends Activity {
     private static final String ORIGIN="https://appassets.androidplatform.net/";
     private final ExecutorService io=Executors.newFixedThreadPool(2);
     private WebView web;
+    private Lexicon lexicon;
     private SQLiteDatabase db;
     private SharedPreferences prefs;
     private PermissionRequest recording;
@@ -68,6 +69,7 @@ public final class MainActivity extends Activity {
         });
         FrameLayout root=new FrameLayout(this);
         root.setBackgroundColor(0xffe6f5ff);
+        lexicon=new Lexicon(this);
         web=new WebView(this);
         root.addView(web);
         setContentView(root);
@@ -105,12 +107,14 @@ public final class MainActivity extends Activity {
                 String url=r.getUrl().toString();
                 if(url.startsWith(ORIGIN)){
                     String path=url.substring(ORIGIN.length());
+                    if(path.startsWith("dictionary?"))return lexicon.lookup(r.getUrl());
+                    if(path.equals("lexicon.sqlite"))return new WebResourceResponse("text/plain","UTF-8",null);
                     if(path.isEmpty())path="index.html";
                     if(!path.contains("..")&&path.matches("[a-zA-Z0-9._/-]+")){
                         String type=path.endsWith(".js")?"application/javascript":path.endsWith(".css")?"text/css":path.endsWith(".webp")?"image/webp":path.endsWith(".mp3")?"audio/mpeg":path.endsWith(".json")?"application/json":"text/html";
                         try{
                             WebResourceResponse result=new WebResourceResponse(type,type.startsWith("audio")||type.startsWith("image")?null:"UTF-8",getAssets().open(path));
-                            result.setResponseHeaders(Collections.singletonMap("Content-Security-Policy","default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; media-src 'self' blob:; img-src 'self' data:; frame-src 'none'; object-src 'none'; base-uri 'none'"));
+                            result.setResponseHeaders(Collections.singletonMap("Content-Security-Policy","default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; media-src 'self' blob:; img-src 'self' data:; frame-src 'none'; object-src 'none'; base-uri 'none'"));
                             return result;
                         }catch(IOException ignored){}
                     }
@@ -131,6 +135,7 @@ public final class MainActivity extends Activity {
         if(tts!=null){tts.stop();tts.shutdown();}
         io.shutdownNow();
         web.destroy();
+        new Thread(lexicon::close).start();
         db.close();
         super.onDestroy();
     }

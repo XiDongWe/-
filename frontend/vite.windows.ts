@@ -2,7 +2,7 @@ import { mergeConfig } from "vite";
 import base from "./vite.config";
 import { fileURLToPath } from "node:url";
 
-// Only Windows uses the SQLite sidecar. Normal builds keep the mobile UI.
+// Shared dictionary UI for packaged Windows and Android versions.
 export default mergeConfig(base, {
   resolve: {
     alias: [

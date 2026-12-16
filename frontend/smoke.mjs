@@ -202,9 +202,28 @@ try {
     await btn("查词").click();
     await search.fill("食べました");
     await dict.locator(".body h2 rt").filter({ hasText: "た" }).waitFor();
-    await dict.locator(".body h2").filter({ hasText: /食たべる/ }).waitFor();
-    await dict.getByText(/JMdict/).first().waitFor();
+    await dict
+      .locator(".body h2")
+      .filter({ hasText: /食たべる/ })
+      .waitFor();
+    await dict
+      .getByText(/JMdict/)
+      .first()
+      .waitFor();
     await snap("win-JMdict");
+    await search.fill("観光");
+    await dict.locator(".body h2 rt").filter({ hasText: "かんこう" }).waitFor();
+    const count = await p.evaluate(() => {
+      window.heard = 0;
+      const original = HTMLAudioElement.prototype.play;
+      HTMLAudioElement.prototype.play = function () {
+        this.addEventListener("playing", () => window.heard++, { once: true });
+        return original.call(this);
+      };
+      return 0;
+    });
+    await btn("单词发音").click();
+    await p.waitForFunction((n) => window.heard > n, count, { timeout: 25000 });
     await btn("关闭查词").click();
   }
   await p.locator(".now strong").getByText("休館").waitFor();
@@ -303,7 +322,10 @@ try {
     await btn("查词").click();
     await search.fill("学校");
     await dict.locator(".body h2").filter({ hasText: "school" }).waitFor();
-    await dict.getByText(/ECDICT/).first().waitFor();
+    await dict
+      .getByText(/ECDICT/)
+      .first()
+      .waitFor();
     await snap("win-ECDICT");
     await btn("关闭查词").click();
   }

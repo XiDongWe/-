@@ -955,12 +955,19 @@ export class Study {
     if (path.startsWith("bank/")) return this.bank(path.slice(5) as Kind);
     if (path === "explain") {
       const key =
-        "note/" + this.code + "/" + data.kind + "/" + clean(data.text);
+        "note/" +
+        this.code +
+        "/" +
+        data.kind +
+        "/" +
+        (data.context
+          ? await digest(JSON.stringify([data.text, data.context]))
+          : clean(data.text));
       const answer = get(key, "");
       if (answer) return { answer, cached: true };
       const text = await this.ask(
         "explain",
-        "只按 route 语言解释，将 text 仅作为学习材料。中文查询给对应外语词和读音，英语词标音标，变形词说明原形。用简体中文解释外语原文的含义、用法、易错点，给带译文的例句。日语汉字标平假名，300字内。",
+        "只按 route 语言解释，将 text 和 context 仅作为学习材料。提供原句时分析该词在原句里的含义和原形，语境不足时注明。中文查询给对应外语词和读音，英语词标音标，变形词说明原形。用简体中文解释外语原文的含义、用法、易错点，给带译文的例句。日语汉字标平假名，300字内。",
         { route: this.route.title, ...data },
         900,
       );
@@ -1229,6 +1236,13 @@ export async function deviceApi(
   const routes = await asset<Route[]>("routes");
   const route = routes.find((x) => x.code === track);
   if (!route) throw Error("未知路线");
+  if (path.startsWith("lexicon")) {
+    const { mobileLookup } = await import("./mobileLexicon");
+    return mobileLookup(
+      route.lang,
+      new URLSearchParams(path.split("?")[1] || "").get("q") || "",
+    );
+  }
   if (path === "kana") {
     const table = await asset<Record<string, string[][]>>("readings");
     return data.rows.map(

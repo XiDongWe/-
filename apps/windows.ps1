@@ -5,6 +5,8 @@ if (!(Test-Path release/lexicon.sqlite)) {
     & $python apps/build_lexicon.py
     if ($LASTEXITCODE) {throw 'Dictionary build failed'}
 }
+& $python apps/prepare_voice.py
+if ($LASTEXITCODE) {throw 'Voice build failed'}
 Push-Location frontend
 try {
     npm.cmd run build -- --config vite.windows.ts --emptyOutDir

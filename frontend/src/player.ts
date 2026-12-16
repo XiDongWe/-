@@ -83,7 +83,22 @@ export function resetClips() {
   clips.clear();
 }
 async function one(text: string, id: number) {
-  if (!["auto", "male", "remote"].includes(voice.value)) return speak(text, id);
+  if (
+    currentTrack.value.lang === "ja" &&
+    text.length > 140 &&
+    ["auto", "male"].includes(voice.value)
+  ) {
+    for (const chunk of text.match(/[^。！？\n]{1,130}[。！？]?/gu) || []) {
+      if (id !== seq) return;
+      await one(chunk, id);
+    }
+    return;
+  }
+  if (
+    !["auto", "male", "remote"].includes(voice.value) &&
+    (voices.value.length || currentTrack.value.lang !== "ja")
+  )
+    return speak(text, id);
   const remote = voice.value === "remote",
     key = currentTrack.value.lang + voice.value + text;
   if (!clips.has(key)) {
@@ -97,10 +112,25 @@ async function one(text: string, id: number) {
           body: JSON.stringify({ text, remote, male: voice.value === "male" }),
         });
     if (id !== seq) return;
-    if (res.status === 404 && !remote) return speak(text, id);
-    if (!res.ok) throw Error((await res.json()).detail);
-    if (clips.size > 100) clips.clear();
-    clips.set(key, await res.blob());
+    let clip: Blob;
+    if (res.status === 404 && !remote) {
+      if (currentTrack.value.lang !== "ja") return speak(text, id);
+      const { japaneseVoice } = await import("./japaneseVoice");
+      try {
+        const speech = await japaneseVoice(text, () => id === seq);
+        if (!speech || id !== seq) return;
+        clip = speech;
+      } catch (e) {
+        if (id !== seq) return;
+        if (voices.value.length || window.HaruDevice) return speak(text, id);
+        throw e;
+      }
+    } else {
+      if (!res.ok) throw Error((await res.json()).detail);
+      clip = await res.blob();
+    }
+    if (clips.size >= 40) clips.clear();
+    clips.set(key, clip);
   }
   if (id !== seq) return;
   const src = URL.createObjectURL(clips.get(key)!);

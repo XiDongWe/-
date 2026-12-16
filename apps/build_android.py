@@ -78,9 +78,22 @@ with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as tmp:
     res = build / "res/drawable-nodpi"
     res.mkdir(parents=True)
     shutil.copy(ROOT / "apps/haru.png", res)
+    run(sys.executable, ROOT / "apps/prepare_voice.py")
+    if not (out / "lexicon.sqlite").exists():
+        run(sys.executable, ROOT / "apps/build_lexicon.py")
     assets = build / "assets"
     subprocess.run(
-        ["npm.cmd", "run", "build", "--", "--outDir", str(assets), "--emptyOutDir"],
+        [
+            "npm.cmd",
+            "run",
+            "build",
+            "--",
+            "--config",
+            "vite.windows.ts",
+            "--outDir",
+            str(assets),
+            "--emptyOutDir",
+        ],
         cwd=ROOT / "frontend",
         check=True,
         env=env,
@@ -93,6 +106,9 @@ with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as tmp:
             json.dumps(obj, ensure_ascii=False, separators=(",", ":")), encoding="utf8"
         )
 
+    from backend.lexicon import NAMES, KINDS, POS, TAGS
+
+    bundle("dictionary-info", dict(names=NAMES, kinds=KINDS, pos=POS, tags=TAGS))
     bundle("course-schema", Course.model_json_schema())
     tracks = []
     readings = {}
@@ -165,6 +181,7 @@ with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as tmp:
         "-d",
         classes,
         ROOT / "apps/MainActivity.java",
+        ROOT / "apps/Lexicon.java",
     )
     run(
         "java",
@@ -181,6 +198,12 @@ with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as tmp:
     )
     with zipfile.ZipFile(build / "app.apk", "a") as z:
         z.write(build / "classes.dex", "classes.dex")
+        z.write(
+            out / "lexicon.sqlite",
+            "assets/lexicon.sqlite",
+            compress_type=zipfile.ZIP_DEFLATED,
+            compresslevel=3,
+        )
     run(tools / "zipalign.exe", "-f", "4", build / "app.apk", build / "aligned.apk")
     signer = ["java", "-jar", tools / "lib/apksigner.jar"]
     run(
@@ -200,6 +223,15 @@ with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as tmp:
     run(tools / "zipalign.exe", "-c", "4", apk)
     with zipfile.ZipFile(apk) as z:
         assert z.testzip() is None
+        for item in (
+            "lexicon.sqlite",
+            "voice/engine.js",
+            "voice/open_jtalk.wasm",
+            "voice/sys.dic",
+            "voice/worker.js",
+            "voice/mei_normal.htsvoice",
+        ):
+            assert z.getinfo("assets/" + item).file_size > 500
         assert "assets/index.html" in z.namelist() and "classes.dex" in z.namelist()
         assert all(f"assets/route-{code}.json" in z.namelist() for code in TRACKS)
         audio = ROOT / "backend/audio"

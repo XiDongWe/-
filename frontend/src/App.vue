@@ -1173,7 +1173,7 @@ const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟
               >
             </div>
             <p class="muted">
-              内置课程自带录音。其他内容默认用系统语音朗读。
+              内置课程优先播放录音。其他日语内容可离线合成（Open JTalk · Mei，名古屋工业大学，CC BY 3.0），其他语种默认使用系统语音。
               <span v-if="mobile"
                 >如果没有声音，请在手机的文字转语音设置中安装{{
                   currentTrack.language

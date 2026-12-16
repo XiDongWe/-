@@ -3,7 +3,7 @@ import { ref, computed, shallowRef, watch, onUnmounted } from "vue";
 import { Search, X, Volume2, Plus, Sparkles } from "lucide-vue-next";
 import { api, useStudy } from "./store";
 import { currentTrack } from "./tracks";
-import { play, stop } from "./player";
+import { play, stop, playing } from "./player";
 import RubyText from "./RubyText.vue";
 type Word = {
   text: string;
@@ -274,8 +274,7 @@ async function add(x: Word) {
         <p v-if="loading">正在查询…</p>
         <template v-else>
           <small v-if="report && !report.available"
-            >未找到可用的 lexicon.sqlite，请将词典文件放在 Haru.exe
-            旁。仍可使用学习库。</small
+            >离线词典未就绪，请检查词典文件和可用空间。仍可使用学习库。</small
           >
           <template v-if="!query.trim()">
             <b v-if="report?.available"
@@ -292,7 +291,7 @@ async function add(x: Word) {
                   ? recent
                   : {
                       ko: ['학교', '먹었어요', '눈', '朋友'],
-                      ja: ['食べました', 'がっこう', '橋', '友達'],
+                      ja: ['観光', '食べました', 'がっこう', '橋', '友達'],
                       en: ['school', 'went', 'bank', '朋友'],
                     }[currentTrack.lang]"
                 @click="query = t"
@@ -323,13 +322,12 @@ async function add(x: Word) {
                     remember(entry.text);
                   "
                 >
-                  <Volume2 />
+                  <Volume2 />{{ playing ? "朗读中…" : "" }}
                 </button>
               </div>
               <div class="chips">
                 <h2><RubyText :text="entry.text" :hint="entry.reading" /></h2>
-                <b>{{ entry.pos }}</b
-                ><span>{{ entry.reading }}</span
+                <b>{{ entry.pos }}</b><span>{{ entry.reading }}</span
                 ><small>{{ entry.origin }}</small>
               </div>
               <small v-if="entry.match === '推测原形'"
@@ -463,8 +461,7 @@ async function add(x: Word) {
             <details v-if="local.length" :open="!entry">
               <summary>学习库与导入词 · {{ local.length }} 个候选</summary>
               <button v-for="x in local" class="hit" @click="choose(x)">
-                <b>{{ x.text }}</b
-                ><span>{{ x.meaning }}</span>
+                <b>{{ x.text }}</b><span>{{ x.meaning }}</span>
               </button>
             </details>
           </template>
@@ -651,5 +648,9 @@ small {
 .hit {
   width: 100%;
 }
-.other-senses { max-height: 116px; overflow:auto; padding:3px; }
+.other-senses {
+  max-height: 116px;
+  overflow: auto;
+  padding: 3px;
+}
 </style>
