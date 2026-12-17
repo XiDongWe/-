@@ -99,10 +99,25 @@ with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as tmp:
         env=env,
     )
     shutil.copytree(ROOT / "backend/audio", assets / "audio")
-    shutil.copy(BANK / "NOTICE.md", assets / "NOTICE.md")
+    notices = [
+        BANK / "NOTICE.md",
+        ROOT / "apps/mobile_bank/NOTICE.md",
+        BANK / "graded/ECDICT-LICENSE.txt",
+    ]
+    (assets / "NOTICE.md").write_text(
+        "\n\n".join(path.read_text(encoding="utf8") for path in notices),
+        encoding="utf8",
+    )
+    extra = build / "data"
+    extra.mkdir()
 
     def bundle(name, obj):
-        (assets / (name + ".json")).write_text(
+        folder = (
+            extra
+            if name.startswith(("parts-", "grade-")) or name == "readings"
+            else assets
+        )
+        (folder / (name + ".json")).write_text(
             json.dumps(obj, ensure_ascii=False, separators=(",", ":")), encoding="utf8"
         )
 
@@ -142,6 +157,33 @@ with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as tmp:
                 annotate(x["text"], x.get("reading", ""))
                 if x.get("example"):
                     annotate(x["example"]["ko"])
+    from apps.mobile_graded import ROOT as mobile_bank, syllabus
+    import unicodedata
+
+    for code, (lang, track, level) in TRACKS.items():
+        grouped = {k: {} for k in ("words", "grammar", "sentences")}
+        for k, item in syllabus(code):
+            key = " ".join(
+                unicodedata.normalize("NFKC", item["text"])
+                .replace("’", "'")
+                .lower()
+                .split()
+            ).rstrip("。！？.!?")
+            grouped[k].setdefault(key, item)
+            if lang == "ja":
+                annotate(item["text"], item.get("reading", ""))
+                if item.get("example"):
+                    annotate(item["example"]["ko"])
+        for k, items in grouped.items():
+            bundle("grade-" + code + "-" + k, list(items.values()))
+    for lang in LANGS:
+        parts = dict(
+            json.loads(line)
+            for line in (mobile_bank / f"{lang}-parts.jsonl")
+            .read_text(encoding="utf8")
+            .splitlines()
+        )
+        bundle("parts-" + lang, parts)
     bundle("routes", tracks)
     for lang in LANGS:
         for kind in ("words", "grammar", "sentences", "drills"):
@@ -198,6 +240,13 @@ with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as tmp:
     )
     with zipfile.ZipFile(build / "app.apk", "a") as z:
         z.write(build / "classes.dex", "classes.dex")
+        for path in sorted(extra.glob("*.json")):
+            z.write(
+                path,
+                "assets/" + path.name,
+                compress_type=zipfile.ZIP_DEFLATED,
+                compresslevel=3,
+            )
         z.write(
             out / "lexicon.sqlite",
             "assets/lexicon.sqlite",
@@ -225,6 +274,10 @@ with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as tmp:
         assert z.testzip() is None
         for item in (
             "lexicon.sqlite",
+            "parts-ja.json",
+            "parts-en.json",
+            "parts-ko.json",
+            "grade-ko-grammar.json",
             "voice/engine.js",
             "voice/open_jtalk.wasm",
             "voice/sys.dic",

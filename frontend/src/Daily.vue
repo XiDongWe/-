@@ -16,6 +16,7 @@ import { currentTrack } from "./tracks";
 import { schedule, when, type Review } from "./memory";
 import { openGuide } from "./hangul";
 import RubyText from "./RubyText.vue";
+import Breakdown from "./Breakdown.vue";
 import StudyHub from "./StudyHub.vue";
 import StudyCard from "./StudyCard.vue";
 import {
@@ -99,11 +100,11 @@ async function updateDue() {
 const s = useStudy();
 const names = ["单词", "语法", "句子"],
   ratings = ["不认识", "模糊", "认识", "熟练"];
-const desktop = !window.HaruDevice;
+
 const index = computed(() => (p.section || 2) - 2);
 const kind = computed(() => kinds[index.value]);
-const screen = ref(!desktop ? "list" : p.startReview ? "review" : "hub");
-const inSection = computed(() => desktop && !!p.section);
+const screen = ref(p.startReview ? "review" : "hub");
+const inSection = computed(() => !!p.section);
 const progress = ref<{
   total: number;
   learned: number;
@@ -156,10 +157,9 @@ async function focusItem(x: Item, listen = false) {
   selected.value = x.uid;
   if (listen) play([sound(x)], 1);
   await nextTick();
-  if (desktop)
-    document
-      .querySelector(".dailyset .studybox")
-      ?.scrollIntoView({ block: "nearest" });
+  document
+    .querySelector(".dailyset .studybox")
+    ?.scrollIntoView({ block: "nearest" });
 }
 const plan = ref<Plan>(),
   pastDays = ref<Plan[]>([]),
@@ -762,12 +762,7 @@ onUnmounted(() => {
       </template>
       <template v-else-if="active && !compact && !home">
         <small
-          v-if="
-            desktop &&
-            !date &&
-            !reviewing &&
-            plan[kind].length < plan.targets[kind]
-          "
+          v-if="!date && !reviewing && plan[kind].length < plan.targets[kind]"
           >本级剩余 {{ plan[kind].length }} 条，目标
           {{ plan.targets[kind] }} 条。不会混入其他等级，可继续到期复习。</small
         >
@@ -1004,8 +999,16 @@ onUnmounted(() => {
               </button>
               <template v-if="!hidden || reveal"
                 ><b>{{ current.meaning }}</b>
-                <p v-if="current.rule">{{ current.rule }}</p></template
-              >
+                <p v-if="current.rule">{{ current.rule }}</p>
+                <Breakdown
+                  v-if="kind !== 'words'"
+                  :key="current.uid"
+                  :text="sound(current)"
+                  :translation="
+                    kind === 'grammar' ? current.example?.zh : current.meaning
+                  "
+                />
+              </template>
               <button
                 v-if="current.example"
                 class="example"
@@ -1082,7 +1085,7 @@ onUnmounted(() => {
             :max="[40, 10, 30][i]"
         /></label>
         <p class="muted">
-          今日按此数量学习，保留已学项目。电脑端按当前路线参考分级选材，本级新内容不足时提示剩余数量。
+          今日按此数量学习，保留已学项目。按当前路线参考分级选材，本级新内容不足时提示剩余数量。
         </p>
         <button class="primary" :disabled="saving">保存并调整今天</button>
       </form>

@@ -208,7 +208,7 @@ const MemoryWeek = defineAsyncComponent(() => import("./MemoryWeek.vue"));
 const Trend = defineAsyncComponent(() => import("./Trend.vue"));
 const mobile = !!window.HaruDevice;
 const supplement = ref(false);
-const dashboard = computed(() => !mobile && !supplement.value);
+const dashboard = computed(() => !supplement.value);
 function showSupplement(on: boolean) {
   stop();
   supplement.value = on;
@@ -217,7 +217,7 @@ function showSupplement(on: boolean) {
 const s = useStudy();
 const nav = [
   ["学习首页", House],
-  [mobile ? "今日课程" : "主题练习", BookOpen],
+  ["主题练习", BookOpen],
   ["单词库", Languages],
   ["语法库", BookOpenText],
   ["句子库", MessageSquareText],
@@ -721,7 +721,7 @@ const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟
             {{ n === 2 ? "学习资料" : "学习管理" }}
           </div>
           <button
-            v-if="n !== 10 && (mobile || n !== 1)"
+            v-if="n !== 10 && n !== 1"
             :disabled="busy"
             @click="go(n)"
             :class="{ active: page === n }"
@@ -836,11 +836,7 @@ const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟
           />
           <template v-else>
             <div class="intro">
-              <button
-                v-if="!mobile"
-                class="course-start"
-                @click="showSupplement(false)"
-              >
+              <button class="course-start" @click="showSupplement(false)">
                 返回每日清单
               </button>
               <p class="course-meta">
@@ -942,15 +938,6 @@ const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟
                 <CalendarCheck />学习记录<ChevronRight />
               </button>
             </section>
-            <Daily
-              v-if="mobile"
-              :key="currentTrack.code"
-              :revision="dailyVersion"
-              @review="go($event, 'due')"
-              compact
-              @open="go($event)"
-              @plan="go(9)"
-            />
             <section v-if="!dashboard" class="panel daily">
               <div class="between">
                 <h2>主题课进度</h2>
@@ -1074,7 +1061,7 @@ const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟
           :initial="cardFilter"
         />
         <div v-else-if="isLibrary">
-          <div class="flex gap-2 mb-4" v-if="page <= 4 && (mobile || archive)">
+          <div class="flex gap-2 mb-4" v-if="page <= 4 && archive">
             <button
               :class="archive ? 'soft' : 'primary'"
               @click="archive = false"
@@ -1087,9 +1074,6 @@ const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟
               课程归档
             </button>
           </div>
-          <button v-if="mobile && page === 2" class="soft mb-4" @click="go(10)">
-            <Layers />分级词卡与导入
-          </button>
           <button
             v-if="page === 6"
             class="soft mb-4"
@@ -1314,7 +1298,7 @@ const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟
               </select>
             </label>
             <p class="muted" v-if="form.planning !== 'fixed'">
-              电脑端按下方数量展示每日清单。自适应规划根据时间、掌握情况和到期复习建议优先学习量。
+              按下方数量展示每日清单。自适应规划根据时间、掌握情况和到期复习建议优先学习量。
             </p>
             <p class="muted" v-if="form.planning === 'ai'">
               配置密钥后，每条路线每天首次进入时自动请求一次规划，发送学习目标、时间、各项统计和最多

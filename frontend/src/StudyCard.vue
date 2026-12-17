@@ -5,6 +5,7 @@ import { currentTrack } from "./tracks";
 import { play, stop } from "./player";
 import { schedule, when, type Review } from "./memory";
 import RubyText from "./RubyText.vue";
+import Breakdown from "./Breakdown.vue";
 import Recorder from "./Recorder.vue";
 import { openGuide } from "./hangul";
 type Item = {
@@ -177,6 +178,11 @@ onUnmounted(() => {
           ><RubyText :text="item.example.ko" />　{{ item.example.zh }}</span
         >
       </button>
+      <Breakdown
+        v-if="index !== 0"
+        :text="source"
+        :translation="index === 1 ? item.example?.zh : item.meaning"
+      />
       <div class="utilities">
         <Recorder :text="source" /><button
           v-if="index === 0"
@@ -380,5 +386,11 @@ onUnmounted(() => {
 .answered .answers button {
   min-height: 48px;
   padding: 10px 16px;
+}
+@supports not (color: color-mix(in srgb, red, blue)) {
+  .studycard { background: linear-gradient(160deg, var(--tint), var(--card) 65%); }
+  .answers button { background: var(--card); }
+  .answers button.right { background: #31bf882a; }
+  .answers button.wrong { background: #ec74742a; }
 }
 </style>

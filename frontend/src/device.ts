@@ -163,6 +163,7 @@ type Entry = {
 };
 type Bank = Record<Kind, Entry[]>;
 type Plan = Bank & {
+  syllabus?: number;
   day: string;
   targets: Record<Kind, number>;
   coach?: any;
@@ -200,6 +201,14 @@ const norm = (text: string) =>
 const clean = (s: string) => norm(s).replace(/[。！？.!?]+$/, "");
 const assets = new Map<string, Promise<any>>();
 export function asset<T = any>(file: string): Promise<T> {
+  if (file.startsWith("grade-") || file.startsWith("parts-")) {
+    const group = file.split("-")[0] + "-";
+    const keys = [...assets.keys()].filter(
+      (k) => k.startsWith(group) && k !== file,
+    );
+    while (keys.length >= (group === "grade-" ? 6 : 1))
+      assets.delete(keys.shift()!);
+  }
   if (!assets.has(file))
     assets.set(
       file,
@@ -534,6 +543,25 @@ export class Study {
     ]);
     return review;
   }
+  async graded(kind: Kind) {
+    const rows = await asset<Entry[]>("grade-" + this.code + "-" + kind);
+    return rows.map((x) => ({ ...x, uid: kind + "|" + clean(x.text) }));
+  }
+  async progress(kind: Kind) {
+    const rows = await this.graded(kind);
+    const known = new Set(rows.map((x) => x.uid));
+    const rated = new Set(
+      this.plans
+        .flatMap((p) => [...p[kind], ...(p.reviewed?.[kind] || [])])
+        .filter((x) => x.done && known.has(x.uid))
+        .map((x) => x.uid),
+    );
+    return {
+      total: known.size,
+      learned: rated.size,
+      alternatives: rows.slice(0, 12).map((x) => x.meaning),
+    };
+  }
   async bank(kind: Kind) {
     const map = new Map<string, Entry>();
     function add(row: Omit<Entry, "uid">) {
@@ -574,6 +602,7 @@ export class Study {
     const stock = async (code: string) => {
       for (const [k, x] of (await pack(code)).stock) if (k === kind) add(x);
     };
+    for (const item of await this.graded(kind)) add(item);
     await stock(this.code);
     if (kind === "words")
       for (const c of this.custom)
@@ -622,15 +651,16 @@ export class Study {
       JSON.stringify(old.coach.base) === JSON.stringify(base)
     )
       coach = old.coach;
-    const counts = coach?.targets || base;
+    const counts = base;
     if (
       !refresh &&
       old &&
+      old.syllabus === 2 &&
       JSON.stringify(old.targets) === JSON.stringify(counts) &&
       JSON.stringify(coach) === JSON.stringify(old.coach)
     )
       return old;
-    const banks = await Promise.all(kinds.map((k) => this.bank(k)));
+    const banks = await Promise.all(kinds.map((k) => this.graded(k)));
     const latest = this.current();
     if (
       latest?.coach &&
@@ -648,7 +678,7 @@ export class Study {
           seen.set(x.uid, { day: p.day, review: x.review });
       const prior = old?.[k] || [],
         keep = prior.filter((x) => x.done);
-      if (!refresh)
+      if (!refresh && old?.syllabus === 2)
         keep.push(
           ...prior
             .filter((x) => !x.done)
@@ -671,6 +701,7 @@ export class Study {
     });
     return this.save({
       ...items,
+      syllabus: 2,
       day,
       targets: counts,
       coach,
@@ -950,6 +981,8 @@ export class Study {
       });
     }
     if (path === "daily/history") return this.plans.reverse();
+    if (path.startsWith("daily/progress/"))
+      return this.progress(path.split("/")[2] as Kind);
     if (path === "daily/due") return this.due();
     if (path === "daily/rate") return this.rate(data);
     if (path.startsWith("bank/")) return this.bank(path.slice(5) as Kind);

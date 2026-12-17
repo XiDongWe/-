@@ -342,4 +342,7 @@ const percent = computed(() =>
     min-width: 0;
   }
 }
+@supports not (color: color-mix(in srgb, red, blue)) {
+  .cover { background: linear-gradient(155deg, var(--blue), #183952); }
+}
 </style>
