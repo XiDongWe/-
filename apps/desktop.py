@@ -136,9 +136,9 @@ def launch():
                         for _ in range(100):
                             if (
                                 window.evaluate_js(
-                                    "document.querySelector('.player strong')?.textContent"
+                                    "document.querySelectorAll('.dashboard .unit').length"
                                 )
-                                == "약속"
+                                == 20
                             ):
                                 Path(os.environ["HARU_TEST_RESULT"]).write_text("OK")
                                 break

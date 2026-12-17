@@ -14,16 +14,22 @@ import { api, useStudy } from "./store";
 import { play, stop, playing, warn } from "./player";
 import { currentTrack } from "./tracks";
 import { schedule, when, type Review } from "./memory";
+import { openGuide } from "./hangul";
 import RubyText from "./RubyText.vue";
 import Recorder from "./Recorder.vue";
 const p = defineProps<{
   compact?: boolean;
+  home?: boolean;
   revision?: number;
   startReview?: boolean;
   section?: number;
   history?: boolean;
 }>();
-const emit = defineEmits<{ open: [number]; review: [number] }>();
+const emit = defineEmits<{
+  open: [number];
+  review: [number];
+  search: [string];
+}>();
 const kinds = ["words", "grammar", "sentences"] as const;
 type Kind = (typeof kinds)[number];
 type Item = {
@@ -40,6 +46,7 @@ type Item = {
   review?: Review;
 };
 type Coach = {
+  targets: Record<Kind, number>;
   weekly?: { day: string; text: string };
   source: "manual" | "local" | "ai";
   focus: Kind;
@@ -82,7 +89,33 @@ async function updateDue() {
 const s = useStudy();
 const names = ["单词", "语法", "句子"],
   ratings = ["不认识", "模糊", "认识", "熟练"];
-const kind = computed(() => kinds[(p.section || 2) - 2]);
+const tab = ref(0);
+const desktop = !window.HaruDevice;
+const kind = computed(() => kinds[p.home ? tab.value : (p.section || 2) - 2]);
+function choose(i: number, review = false) {
+  if (!p.home) {
+    emit("open", i + 2);
+    return;
+  }
+  if (saving.value || bankLoading.value) return;
+  stop();
+  bank.value = [];
+  date.value = query.value = selected.value = "";
+  weak.value = dictating.value = reveal.value = false;
+  assignedOnly.value = reviewing.value = review;
+  picked.value = [];
+  tab.value = i;
+}
+async function focusItem(x: Item, listen = false) {
+  stop();
+  selected.value = x.uid;
+  if (listen) play([sound(x)], 1);
+  await nextTick();
+  if (desktop)
+    document
+      .querySelector(".dailyset .studybox")
+      ?.scrollIntoView({ block: "nearest" });
+}
 const plan = ref<Plan>(),
   pastDays = ref<Plan[]>([]),
   date = ref(""),
@@ -136,6 +169,7 @@ function startNext() {
   const step = priority.value;
   if (!step) return;
   const n = kinds.indexOf(step.k) + 2;
+  if (p.home) return choose(n - 2, step.review);
   if (step.review) emit("review", n);
   else emit("open", n);
 }
@@ -384,7 +418,7 @@ async function rate(n: number) {
     due.value[k] = due.value[k].filter((x) => x.uid !== c.uid);
     picked.value = picked.value.filter((uid) => uid !== c.uid);
     reveal.value = false;
-    if (next) selected.value = next.uid;
+    if (next) await focusItem(next);
     warn("下次复习 · " + when(item.review.interval) + "后");
   } catch (e: any) {
     warn(e.message);
@@ -415,13 +449,13 @@ onUnmounted(() => {
 });
 </script>
 <template>
-  <section class="panel dailyset" :class="{ mini: compact }">
+  <section class="panel dailyset" :class="{ mini: compact, dashboard: home }">
     <div class="between">
       <h2>
         {{
           history
             ? "每日清单记录"
-            : compact
+            : compact || home
               ? "今日清单"
               : names[(section || 2) - 2] +
                 " · " +
@@ -441,88 +475,102 @@ onUnmounted(() => {
     </p>
     <p v-else-if="loading && !plan" class="muted">正在准备清单…</p>
     <template v-if="plan">
-      <div
-        class="coach"
-        v-if="compact && advice && s.settings.planning !== 'fixed'"
-      >
-        <div class="between">
-          <b>{{
-            advice.source === "ai"
-              ? "AI 今日计划"
-              : advice.source === "manual"
-                ? "今天按手动数量学习"
-                : "本地学习计划"
-          }}</b>
-          <button class="quiet" :disabled="saving" @click="editTime">
-            {{ editing ? "取消" : "今天的状态" }}
-          </button>
-        </div>
-        <form class="checkin" v-if="editing" @submit.prevent="rebuild">
-          <label
-            >今天可用时间（分钟）<input
-              aria-label="今天可用时间"
-              v-model.number="minutes"
-              type="number"
-              min="5"
-              max="180"
-              required
-          /></label>
-          <label
-            >学习节奏<select v-model="energy">
-              <option>轻松</option>
-              <option>正常</option>
-              <option>专注</option>
-            </select></label
-          >
-          <small
-            >只调整今天，已学内容保留。{{
-              s.settings.planning === "ai" && s.settings.configured
-                ? "将请求 AI 一次。"
-                : "使用本地规划。"
-            }}</small
-          >
-          <button class="primary" :disabled="saving">
-            {{ saving ? "正在重排…" : "重新安排今天" }}
-          </button>
-        </form>
-        <template v-else-if="advice.focus">
-          <p class="coach-meta">
-            预计 {{ advice.estimated }} 分钟 · 重点{{ nameOf(advice.focus)
-            }}<span v-if="advice.reviews"> · 复习 {{ advice.reviews }} 条</span>
-          </p>
-          <p>{{ advice.action }}</p>
-          <details v-if="advice.weekly">
-            <summary>AI 周诊断 · 未来七天怎么练</summary>
-            <p>{{ advice.weekly.text }}</p>
-          </details>
-          <details>
-            <summary>为什么这样安排</summary>
-            <p>{{ advice.reason }}</p>
-            <p>今天可用 {{ advice.minutes }} 分钟 · {{ advice.energy }}节奏</p>
-            <p v-if="testSummary">{{ testSummary }}</p>
-            <p v-if="advice.stats.days">
-              近 7 天有 {{ advice.stats.days }} 天清单 · 完成
-              {{ advice.stats.completion }}%
-            </p>
-            <p v-else>暂无前 7 天清单，先按目标试学。</p>
-            <span v-for="(k, i) in kinds"
-              ><small v-if="advice.stats.mastered[k] != null"
-                >{{ names[i] }}掌握 {{ advice.stats.mastered[k] }}%　</small
-              ></span
+      <Teleport defer to="#daily-coach" :disabled="!home">
+        <div
+          class="coach"
+          v-if="(compact || home) && advice && s.settings.planning !== 'fixed'"
+        >
+          <div class="between">
+            <b>{{
+              advice.source === "ai"
+                ? "AI 今日计划"
+                : advice.source === "manual"
+                  ? "今天按手动数量学习"
+                  : "本地学习计划"
+            }}</b>
+            <button class="quiet" :disabled="saving" @click="editTime">
+              {{ editing ? "取消" : "今天的状态" }}
+            </button>
+          </div>
+          <form class="checkin" v-if="editing" @submit.prevent="rebuild">
+            <label
+              >今天可用时间（分钟）<input
+                aria-label="今天可用时间"
+                v-model.number="minutes"
+                type="number"
+                min="5"
+                max="180"
+                required
+            /></label>
+            <label
+              >学习节奏<select v-model="energy">
+                <option>轻松</option>
+                <option>正常</option>
+                <option>专注</option>
+              </select></label
             >
-            <p v-if="advice.status">{{ advice.status }}，已用本地规则安排。</p>
-          </details>
-          <button v-if="priority" class="primary" @click="startNext">
-            {{ priority.label }}<ChevronRight />
-          </button>
-          <strong v-else>今日计划已完成</strong>
-        </template>
-      </div>
-      <div v-if="compact" class="tiles">
+            <small
+              >只调整今天，已学内容保留。{{
+                s.settings.planning === "ai" && s.settings.configured
+                  ? "将请求 AI 一次。"
+                  : "使用本地规划。"
+              }}</small
+            >
+            <button class="primary" :disabled="saving">
+              {{ saving ? "正在重排…" : "重新安排今天" }}
+            </button>
+          </form>
+          <template v-else-if="advice.focus">
+            <p class="coach-meta">
+              <template v-if="home"
+                >建议先学 {{ advice.targets.words }} 词 ·
+                {{ advice.targets.grammar }} 项语法 ·
+                {{ advice.targets.sentences }} 句<br /></template
+              >预计 {{ advice.estimated }} 分钟 · 重点{{ nameOf(advice.focus)
+              }}<span v-if="advice.reviews">
+                · 复习 {{ advice.reviews }} 条</span
+              >
+            </p>
+            <p>{{ advice.action }}</p>
+            <details v-if="advice.weekly">
+              <summary>AI 周诊断 · 未来七天怎么练</summary>
+              <p>{{ advice.weekly.text }}</p>
+            </details>
+            <details>
+              <summary>为什么这样安排</summary>
+              <p>{{ advice.reason }}</p>
+              <p>
+                今天可用 {{ advice.minutes }} 分钟 · {{ advice.energy }}节奏
+              </p>
+              <p v-if="testSummary">{{ testSummary }}</p>
+              <p v-if="advice.stats.days">
+                近 7 天有 {{ advice.stats.days }} 天清单 · 完成
+                {{ advice.stats.completion }}%
+              </p>
+              <p v-else>暂无前 7 天清单，先按目标试学。</p>
+              <span v-for="(k, i) in kinds"
+                ><small v-if="advice.stats.mastered[k] != null"
+                  >{{ names[i] }}掌握 {{ advice.stats.mastered[k] }}%　</small
+                ></span
+              >
+              <p v-if="advice.status">
+                {{ advice.status }}，已用本地规则安排。
+              </p>
+            </details>
+            <button v-if="priority" class="primary" @click="startNext">
+              {{ priority.label }}<ChevronRight />
+            </button>
+            <strong v-else>今日计划已完成</strong>
+          </template>
+        </div>
+      </Teleport>
+      <div v-if="compact || home" class="tiles">
         <button
           v-for="(k, i) in kinds"
           :aria-label="'今日' + names[i]"
-          @click="emit('open', i + 2)"
+          :aria-pressed="home ? tab === i : undefined"
+          :disabled="saving || bankLoading"
+          @click="choose(i)"
         >
           {{ names[i] }}
           <b class="due" v-if="due[k].length">待复习 {{ due[k].length }}</b>
@@ -539,7 +587,7 @@ onUnmounted(() => {
           </div>
         </button>
       </div>
-      <template v-else-if="history">
+      <template v-if="history">
         <div class="past" v-for="d in [plan, ...pastDays]">
           <b>{{ d.day }}</b><span v-for="(k, i) in kinds"
             >{{ names[i] }} {{ done(d[k]) }} / {{ d[k].length }}</span
@@ -553,7 +601,17 @@ onUnmounted(() => {
           >
         </div>
       </template>
-      <template v-else-if="active">
+      <template v-else-if="active && !compact">
+        <small
+          v-if="
+            desktop &&
+            !date &&
+            !reviewing &&
+            plan[kind].length < plan.targets[kind]
+          "
+          >本级剩余 {{ plan[kind].length }} 条，目标
+          {{ plan.targets[kind] }} 条。不会混入其他等级，可继续到期复习。</small
+        >
         <div class="tools">
           <button
             :disabled="saving"
@@ -665,86 +723,6 @@ onUnmounted(() => {
           </template>
         </div>
         <template v-else>
-          <div class="studybox" v-if="current">
-            <div class="between">
-              <small
-                >{{ current.source }}
-                {{ current.repeat ? " · 复习" : "" }}</small
-              >
-              <div class="tools">
-                <button class="soft" :disabled="thinking" @click="explain">
-                  {{
-                    thinking
-                      ? "讲解中…"
-                      : note && noteId === current.uid
-                        ? "收起讲解"
-                        : "AI 讲解"
-                  }}
-                </button>
-                <button class="soft" @click="play([sound(current)], 1)">
-                  <Volume2 />{{ kind === "grammar" ? "听例句" : "朗读" }}
-                </button>
-              </div>
-            </div>
-            <h2 :lang="currentTrack.lang">
-              <RubyText :text="current.text" :hint="current.reading" />
-            </h2>
-            <p
-              v-if="currentTrack.lang !== 'ja' && current.reading"
-              class="muted"
-            >
-              {{ current.reading }}
-            </p>
-            <p v-if="note && noteId === current.uid" class="ai-note">
-              {{ note }}
-            </p>
-            <button v-if="hidden" class="soft" @click="reveal = !reveal">
-              {{ reveal ? "收起释义" : "查看释义" }}
-            </button>
-            <template v-if="!hidden || reveal"
-              ><b>{{ current.meaning }}</b>
-              <p v-if="current.rule">{{ current.rule }}</p></template
-            >
-            <button
-              v-if="current.example"
-              class="example"
-              @click="play([current.example.ko], 1)"
-            >
-              <Volume2 /><span
-                ><RubyText :text="current.example.ko" /><small
-                  v-if="!hidden || reveal"
-                  >{{ current.example.zh }}</small
-                ></span
-              >
-            </button>
-            <div class="tools">
-              <Recorder :text="sound(current)" />
-              <template v-if="!date"
-                ><button
-                  v-for="(name, i) in ratings"
-                  :aria-label="name"
-                  class="memory-grade"
-                  :class="current.review?.rating === i + 1 ? 'primary' : 'soft'"
-                  :disabled="saving"
-                  @click="rate(i + 1)"
-                >
-                  {{ name
-                  }}<small>{{
-                    when(schedule(current.review, i + 1).interval)
-                  }}</small>
-                </button></template
-              >
-            </div>
-            <small v-if="!date" class="muted"
-              >先回想再看答案。完全想不起来选「不认识」，费力想起选「模糊」。</small
-            >
-            <small v-if="current.review"
-              >已评 {{ current.review.reviews }} 次 ·
-              {{ ratings[current.review.rating - 1] }} ·
-              {{ reviewing ? "原定复习" : "下次复习" }}
-              {{ new Date(current.review.due).toLocaleString("zh-CN") }}</small
-            >
-          </div>
           <div class="between">
             <label
               ><input
@@ -779,51 +757,141 @@ onUnmounted(() => {
                 : "当前没有匹配的条目。"
             }}
           </p>
-          <div
-            class="unit"
-            v-for="x in rows"
-            :key="x.uid"
-            :class="{ active: current === x || playing === sound(x) }"
-          >
-            <input
-              type="checkbox"
-              v-model="picked"
-              :value="x.uid"
-              :aria-label="'选择 ' + x.text"
-            />
-            <button
-              :title="'朗读 ' + x.text"
-              @click="
-                selected = x.uid;
-                play([sound(x)], 1);
-              "
+          <template v-for="(x, index) in rows" :key="x.uid">
+            <div
+              class="unit"
+              :class="{ active: current === x || playing === sound(x) }"
             >
-              <Volume2 />
-            </button>
-            <button
-              class="line"
-              @click="
-                stop();
-                selected = x.uid;
-              "
-            >
-              <span
-                ><RubyText :text="x.text" :hint="x.reading" /><small
-                  v-if="!hidden"
-                  >{{ x.meaning }}</small
-                ></span
-              ><small>{{
-                browsing
-                  ? "浏览"
-                  : x.done && x.review
-                    ? ratings[x.review.rating - 1]
-                    : x.repeat
-                      ? "复习"
-                      : "未学"
-              }}</small
-              ><Check v-if="x.done" /><ChevronRight v-else />
-            </button>
-          </div>
+              <small class="ordinal">{{ index + 1 }}</small><input
+                type="checkbox"
+                v-model="picked"
+                :value="x.uid"
+                :aria-label="'选择 ' + x.text"
+              />
+              <button :title="'朗读 ' + x.text" @click="focusItem(x, true)">
+                <Volume2 />
+              </button>
+              <button
+                class="line"
+                :aria-expanded="current === x"
+                @click="focusItem(x)"
+              >
+                <span
+                  ><RubyText :text="x.text" :hint="x.reading" /><small
+                    v-if="!hidden"
+                    >{{ x.meaning }}</small
+                  ></span
+                ><small>{{
+                  browsing
+                    ? "浏览"
+                    : x.done && x.review
+                      ? ratings[x.review.rating - 1]
+                      : x.repeat
+                        ? "复习"
+                        : "未学"
+                }}</small
+                ><Check v-if="x.done" /><ChevronRight v-else />
+              </button>
+            </div>
+            <div class="studybox" v-if="current && current === x">
+              <div class="between">
+                <small
+                  >{{ current.source }}
+                  {{ current.repeat ? " · 复习" : "" }}</small
+                >
+                <div class="tools">
+                  <button
+                    class="soft"
+                    v-if="kind === 'words'"
+                    @click="emit('search', current.text)"
+                  >
+                    查词
+                  </button>
+                  <button
+                    class="soft"
+                    v-if="kind === 'words' && currentTrack.lang === 'ko'"
+                    @click="openGuide(current.text, current.reading || '')"
+                  >
+                    拼读图
+                  </button>
+                  <button class="soft" :disabled="thinking" @click="explain">
+                    {{
+                      thinking
+                        ? "讲解中…"
+                        : note && noteId === current.uid
+                          ? "收起讲解"
+                          : "AI 讲解"
+                    }}
+                  </button>
+                  <button class="soft" @click="play([sound(current)], 1)">
+                    <Volume2 />{{ kind === "grammar" ? "听例句" : "朗读" }}
+                  </button>
+                </div>
+              </div>
+              <h2 :lang="currentTrack.lang">
+                <RubyText :text="current.text" :hint="current.reading" />
+              </h2>
+              <p
+                v-if="currentTrack.lang !== 'ja' && current.reading"
+                class="muted"
+              >
+                {{ current.reading }}
+              </p>
+              <p v-if="note && noteId === current.uid" class="ai-note">
+                {{ note }}
+              </p>
+              <button v-if="hidden" class="soft" @click="reveal = !reveal">
+                {{ reveal ? "收起释义" : "查看释义" }}
+              </button>
+              <template v-if="!hidden || reveal"
+                ><b>{{ current.meaning }}</b>
+                <p v-if="current.rule">{{ current.rule }}</p></template
+              >
+              <button
+                v-if="current.example"
+                class="example"
+                @click="play([current.example.ko], 1)"
+              >
+                <Volume2 /><span
+                  ><RubyText :text="current.example.ko" /><small
+                    v-if="!hidden || reveal"
+                    >{{ current.example.zh }}</small
+                  ></span
+                >
+              </button>
+              <div class="tools">
+                <Recorder :text="sound(current)" />
+                <template v-if="!date"
+                  ><button
+                    v-for="(name, i) in ratings"
+                    :aria-label="name"
+                    class="memory-grade"
+                    :class="
+                      current.review?.rating === i + 1 ? 'primary' : 'soft'
+                    "
+                    :disabled="saving"
+                    @click="rate(i + 1)"
+                  >
+                    {{ name
+                    }}<small>{{
+                      when(schedule(current.review, i + 1).interval)
+                    }}</small>
+                  </button></template
+                >
+              </div>
+              <small v-if="!date" class="muted"
+                >先回想再看答案。完全想不起来选「不认识」，费力想起选「模糊」。</small
+              >
+              <small v-if="current.review"
+                >已评 {{ current.review.reviews }} 次 ·
+                {{ ratings[current.review.rating - 1] }} ·
+                {{ reviewing ? "原定复习" : "下次复习" }}
+                {{
+                  new Date(current.review.due).toLocaleString("zh-CN")
+                }}</small
+              >
+            </div>
+          </template>
         </template>
       </template>
     </template>
@@ -855,7 +923,7 @@ onUnmounted(() => {
             :max="[40, 10, 30][i]"
         /></label>
         <p class="muted">
-          今日按此数量学习，已学项目保留。自适应模式下，这些数量从明天起作为上限。优先使用当前路线，数量不足时从同语种其他等级补充，学完后按到期时间复习。已保存的主题课保持原样。
+          今日按此数量学习，保留已学项目。电脑端按当前路线参考分级选材，本级新内容不足时提示剩余数量。
         </p>
         <button class="primary" :disabled="saving">保存并调整今天</button>
       </form>
@@ -863,6 +931,76 @@ onUnmounted(() => {
   </section>
 </template>
 <style scoped>
+.studybox > .between {
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.studybox > .between .tools {
+  flex-shrink: 0;
+  gap: 6px;
+  max-width: 100%;
+}
+.studybox > .between small {
+  flex: 1 1 175px;
+}
+.dashboard .tiles {
+  gap: 12px;
+}
+.dashboard .tiles button {
+  padding: 14px;
+  font-size: 16px;
+  font-weight: 600;
+  text-align: left;
+}
+.dashboard .tiles button[aria-pressed="true"] {
+  border-color: var(--blue);
+  background: var(--tint);
+  color: var(--blue);
+}
+.dashboard .tiles strong {
+  font-size: 25px;
+}
+.dashboard .tiles .progress {
+  margin: 8px 0 0;
+}
+.ordinal {
+  min-width: 18px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.dailyset .studybox {
+  margin-top: -12px;
+  scroll-margin: 90px 0 65px;
+  border-color: var(--blue);
+}
+:global(#daily-coach:empty) {
+  display: none;
+}
+@media (max-width: 600px) {
+  .studybox > .between {
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.studybox > .between .tools {
+  flex-shrink: 0;
+  gap: 6px;
+  max-width: 100%;
+}
+.studybox > .between small {
+  flex: 1 1 175px;
+}
+.dashboard .tiles {
+    gap: 6px;
+  }
+  .dashboard .tiles button {
+    padding: 9px;
+    font-size: 14px;
+  }
+  .unit {
+    gap: 7px;
+  }
+}
+
 .memory-grade {
   flex-direction: column;
   gap: 2px;

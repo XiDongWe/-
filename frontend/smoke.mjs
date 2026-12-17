@@ -12,6 +12,29 @@ try {
   const btn = (text) =>
     p.getByRole("button", { name: text, exact: true }).first();
   const snap = (name) => p.screenshot({ path: "../.temp/" + name + ".png" });
+  const supplement = async () => btn("主题听读与听写").click();
+  await p.locator(".dailyset .unit").nth(19).waitFor();
+  assert.equal(await p.locator(".dailyset .unit").count(), 20);
+  assert.equal(await p.locator(".practice").count(), 0);
+  await snap("daily-home");
+  const last = p.locator(".dailyset .unit").nth(19);
+  await last.locator(".line").click();
+  assert.ok(
+    await last.evaluate((el) =>
+      el.nextElementSibling?.classList.contains("studybox"),
+    ),
+  );
+  assert.ok(
+    await p
+      .locator(".studybox")
+      .evaluate((el) => el.getBoundingClientRect().top < innerHeight),
+  );
+  await snap("daily-last");
+  await btn("今日语法").click();
+  await p.getByText("已学 0 / 2").waitFor();
+  await btn("今日单词").click();
+  await p.getByText("已学 0 / 20").waitFor();
+  await supplement();
   await p.locator(".player").waitFor();
   await snap("desktop");
   await btn("查词").click();
@@ -168,6 +191,7 @@ try {
   await btn("提交并完成阅读").click();
   await p.locator(".taskrow").first().waitFor();
   await p.reload();
+  await supplement();
   await p.getByText("已完成 13%").waitFor();
   await btn("学习记录").click();
   await p.locator(".cal .saved").first().click();
@@ -226,8 +250,10 @@ try {
     await p.waitForFunction((n) => window.heard > n, count, { timeout: 25000 });
     await btn("关闭查词").click();
   }
+  await supplement();
   await p.locator(".now strong").getByText("休館").waitFor();
   await p.locator(".now rt").getByText("きゅうかん").waitFor();
+  await btn("返回每日清单").click();
   await btn("今天的状态").waitFor();
   await snap("japanese");
   await btn("今天的状态").click();
@@ -274,7 +300,7 @@ try {
     .click();
   await p.getByText(/条 · 第 2 页/).waitFor();
   await p.getByLabel("学习日期").selectOption("");
-  await btn("学习首页").click();
+  await supplement();
   await p.locator(".now strong").getByText("休館").waitFor();
   await p.emulateMedia({ reducedMotion: "reduce" });
   await staticScene("ja");
@@ -311,6 +337,7 @@ try {
   await btn("开始今日学习").click();
   await p.locator(".centerword").getByText("合意").waitFor();
   await p.reload();
+  await supplement();
   await p.locator(".now strong").getByText("合意").waitFor();
   await btn("听读练习室").click();
   await popup.locator(".topics button").first().waitFor();
@@ -329,6 +356,7 @@ try {
     await snap("win-ECDICT");
     await btn("关闭查词").click();
   }
+  await supplement();
   await btn("听写练习").click();
   await popup.locator("input").fill("improv");
   await btn("检查拼写").click();
@@ -337,6 +365,7 @@ try {
   await btn("错词本").click();
   await p.locator(".entry").filter({ hasText: "improve" }).waitFor();
   await switchTo("韩语", "入门", "韩语 · 日常 入门");
+  await supplement();
   await p.getByText("已完成 13%").waitFor();
   await btn("听写练习").click();
   await p.getByTitle("韩语键盘").click();

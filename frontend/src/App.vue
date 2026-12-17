@@ -73,6 +73,7 @@ function openRoom() {
 function choosePreview(c: OfflineCourse) {
   room.value = false;
   preview.value = c;
+  supplement.value = true;
 }
 import Training from "./Training.vue";
 const training = ref<{
@@ -161,6 +162,7 @@ async function changeTrack(code: string) {
     picking.value = false;
     await nextTick();
 
+    supplement.value = false;
     page.value = 0;
     detail.value = false;
     menu.value = false;
@@ -205,10 +207,17 @@ const Deck = defineAsyncComponent(() => import("./Deck.vue"));
 const MemoryWeek = defineAsyncComponent(() => import("./MemoryWeek.vue"));
 const Trend = defineAsyncComponent(() => import("./Trend.vue"));
 const mobile = !!window.HaruDevice;
+const supplement = ref(false);
+const dashboard = computed(() => !mobile && !supplement.value);
+function showSupplement(on: boolean) {
+  stop();
+  supplement.value = on;
+  top();
+}
 const s = useStudy();
 const nav = [
   ["学习首页", House],
-  ["今日课程", BookOpen],
+  [mobile ? "今日课程" : "主题练习", BookOpen],
   ["单词库", Languages],
   ["语法库", BookOpenText],
   ["句子库", MessageSquareText],
@@ -389,7 +398,7 @@ async function autoCourse() {
         preview.value = undefined;
       }
       dailyVersion.value++;
-      warn("AI 新课已保存，回到首页即可查看");
+      warn("AI 新课已保存，可在主题练习中查看");
     }
   } catch (e: any) {
     if (id === autoSeq)
@@ -506,6 +515,7 @@ const dueStart = ref(false);
 function go(n: number, group = "全部") {
   if (n === 10) cardFilter.value = group;
   menu.value = false;
+  if (!detail.value || n !== 0) supplement.value = false;
   stop();
   run(async () => {
     await flush();
@@ -711,7 +721,7 @@ const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟
             {{ n === 2 ? "学习资料" : "学习管理" }}
           </div>
           <button
-            v-if="n !== 10"
+            v-if="n !== 10 && (mobile || n !== 1)"
             :disabled="busy"
             @click="go(n)"
             :class="{ active: page === n }"
@@ -802,68 +812,134 @@ const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟
           @record="record"
         />
         <div v-else-if="page === 0" class="homegrid">
-          <div class="intro">
+          <div v-if="dashboard" class="intro">
             <p class="course-meta">
-              Day
-              {{
-                String(studied.size + (studied.has(s.today) ? 0 : 1)).padStart(
-                  2,
-                  "0",
-                )
-              }}
-              <span>{{ course?.source || "今日课程" }}</span>
+              {{ currentTrack.title }}
             </p>
-            <h1>{{ course?.topic || "今天想学什么？" }}</h1>
-            <div class="flex gap-2 flex-wrap">
-              <button
-                class="course-start"
-                @click="course ? begin(course) : go(1)"
-              >
-                {{
-                  !course
-                    ? "选择主题"
-                    : course.id
-                      ? pct === 100
-                        ? "复习今日课程"
-                        : "继续今日学习"
-                      : "开始今日学习"
-                }}<ArrowRight />
-              </button>
-              <button class="course-start" @click="openRoom">
-                <Headphones />听读练习室
-              </button>
-            </div>
+            <h1>今天想学什么？</h1>
+            <button class="course-start" @click="openRoom">
+              <Headphones />听读练习室
+            </button>
           </div>
-          <Practice
-            :key="course?.topic"
-            v-if="course"
-            :courses="[course]"
-            initial="words"
+          <Daily
+            v-if="dashboard"
+            :key="currentTrack.code"
             home
-            mode=""
-            :remote="speech.configured"
-            @open="open"
-            @mark="mark"
+            :revision="dailyVersion"
+            @open="go($event)"
+            @review="go($event, 'due')"
+            @search="dictionary?.open($event)"
           />
-          <section v-else class="panel">
-            <h2>今日课程</h2>
-            <p class="empty">
-              {{
-                "本路线的内置主题课已学完。今日清单已更新，可继续练习单词、语法和句子。"
-              }}
-            </p>
-            <div class="flex gap-2 flex-wrap mb-4">
-              <button class="soft" @click="historyDay(s.days.at(-1)!.day)">
-                回顾上一课</button
-              ><button class="soft" @click="go(2)">打开单词库</button>
+          <template v-else>
+            <div class="intro">
+              <button
+                v-if="!mobile"
+                class="course-start"
+                @click="showSupplement(false)"
+              >
+                返回每日清单
+              </button>
+              <p class="course-meta">
+                Day
+                {{
+                  String(
+                    studied.size + (studied.has(s.today) ? 0 : 1),
+                  ).padStart(2, "0")
+                }}
+                <span>{{ course?.source || "主题练习" }}</span>
+              </p>
+              <h1>{{ course?.topic || "今天想学什么？" }}</h1>
+              <div class="flex gap-2 flex-wrap">
+                <button
+                  class="course-start"
+                  @click="course ? begin(course) : go(1)"
+                >
+                  {{
+                    !course
+                      ? "选择主题"
+                      : course.id
+                        ? pct === 100
+                          ? "复习主题练习"
+                          : "继续今日学习"
+                        : "开始今日学习"
+                  }}<ArrowRight />
+                </button>
+                <button class="course-start" @click="openRoom">
+                  <Headphones />听读练习室
+                </button>
+              </div>
             </div>
-            <button class="primary" @click="go(1)">选择主题并生成</button>
-          </section>
+            <Practice
+              :key="course?.topic"
+              v-if="course"
+              :courses="[course]"
+              initial="words"
+              home
+              mode=""
+              :remote="speech.configured"
+              @open="open"
+              @mark="mark"
+            />
+            <section v-else class="panel">
+              <h2>主题练习</h2>
+              <p class="empty">
+                {{
+                  "本路线的内置主题课已学完。今日清单已更新，可继续练习单词、语法和句子。"
+                }}
+              </p>
+              <div class="flex gap-2 flex-wrap mb-4">
+                <button class="soft" @click="historyDay(s.days.at(-1)!.day)">
+                  回顾上一课</button
+                ><button class="soft" @click="go(2)">打开单词库</button>
+              </div>
+              <button class="primary" @click="go(1)">选择主题并生成</button>
+            </section>
+          </template>
           <div class="rail">
+            <div v-if="dashboard" id="daily-coach"></div>
             <p v-if="autoStatus" class="muted" role="status">
               {{ autoStatus }}
             </p>
+            <section v-if="dashboard" class="panel supplemental-links">
+              <h2>更多练习</h2>
+              <button
+                class="link blue"
+                @click="
+                  go(
+                    10,
+                    dueCards
+                      ? '待复习'
+                      : cardWeak
+                        ? '薄弱词'
+                        : cardNew
+                          ? '未学'
+                          : '全部',
+                  )
+                "
+              >
+                <Layers />{{
+                  dueCards
+                    ? "到期词卡 " + dueCards
+                    : cardWeak
+                      ? "巩固薄弱词 " + cardWeak
+                      : cardNew
+                        ? "练习新词卡 " + cardNew
+                        : "查看全部词卡"
+                }}<ChevronRight />
+              </button>
+
+              <button class="link" @click="showSupplement(true)">
+                <BookOpenText />主题听读与听写<ChevronRight />
+              </button>
+              <button class="link" @click="go(1)">
+                <Sparkles />AI 主题练习<ChevronRight />
+              </button>
+              <button class="link" @click="go(7)">
+                <CalendarCheck />学习记录<ChevronRight />
+              </button>
+            </section>
             <Daily
+              v-if="mobile"
               :key="currentTrack.code"
               :revision="dailyVersion"
               @review="go($event, 'due')"
@@ -871,7 +947,7 @@ const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟
               @open="go($event)"
               @plan="go(9)"
             />
-            <section class="panel daily">
+            <section v-if="!dashboard" class="panel daily">
               <div class="between">
                 <h2>主题课进度</h2>
                 <button class="quiet" @click="go(1)">
@@ -962,7 +1038,7 @@ const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟
                 </button>
               </p>
             </section>
-            <section class="panel stats">
+            <section v-if="!dashboard" class="panel stats">
               <div class="between">
                 <h2>学习概览</h2>
                 <button class="quiet" @click="go(8)">
@@ -1022,6 +1098,7 @@ const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟
             :key="page"
             :section="page"
             :start-review="dueStart"
+            @search="dictionary?.open($event)"
             :revision="dailyVersion"
             @open="go($event)"
             @plan="go(9)"
@@ -1040,7 +1117,7 @@ const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟
         </div>
         <template v-else-if="page === 1">
           <section class="panel stack" v-if="!s.course">
-            <h2><Sparkles class="blue" />生成今日课程</h2>
+            <h2><Sparkles class="blue" />生成主题练习</h2>
             <p>
               {{
                 s.settings.configured
@@ -1067,7 +1144,7 @@ const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟
               {{
                 course.id
                   ? "课程 #" + course.id
-                  : "开始学习或收藏后将保存为今日课程"
+                  : "开始学习或收藏后将保存到课程归档"
               }}
               · {{ time(course.seconds) }}
             </p>
@@ -1173,7 +1250,8 @@ const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟
               >
             </div>
             <p class="muted">
-              内置课程优先播放录音。其他日语内容可离线合成（Open JTalk · Mei，名古屋工业大学，CC BY 3.0），其他语种默认使用系统语音。
+              内置课程优先播放录音。其他日语内容可离线合成（Open JTalk ·
+              Mei，名古屋工业大学，CC BY 3.0），其他语种默认使用系统语音。
               <span v-if="mobile"
                 >如果没有声音，请在手机的文字转语音设置中安装{{
                   currentTrack.language
@@ -1230,8 +1308,7 @@ const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟
               </select>
             </label>
             <p class="muted" v-if="form.planning !== 'fixed'">
-              下方数量是每日上限。按目标时长、近 7
-              天完成率、掌握情况和到期复习调整。首页可临时改今天的时间与精力。
+              电脑端按下方数量展示每日清单。自适应规划根据时间、掌握情况和到期复习建议优先学习量。
             </p>
             <p class="muted" v-if="form.planning === 'ai'">
               配置密钥后，每条路线每天首次进入时自动请求一次规划，发送学习目标、时间、各项统计和最多
@@ -1324,7 +1401,7 @@ const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟
             </div>
             <p class="muted">
               各路线共用 AI
-              和语音服务，仅填写可信服务地址。修改服务地址后需重新输入对应密钥。保存后到「今日课程」生成课程。
+              和语音服务，仅填写可信服务地址。修改服务地址后需重新输入对应密钥。保存后可生成主题练习。
             </p>
           </section>
           <button class="primary big" :disabled="busy">保存设置</button>

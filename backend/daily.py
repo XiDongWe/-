@@ -11,6 +11,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm.exc import StaleDataError
 from .db import Daily, Lesson
 from .offline_bank import extra
+from .graded import syllabus
 from .tracks import TRACKS, label, sample
 from .cards import collection, builtin, token
 from . import review
@@ -179,11 +180,11 @@ def generate(s, day, settings, refresh=False, *, coach=None, reset=False):
             and saved["budget"] == settings.minutes
         ):
             coach = saved
-    if coach:
-        targets = coach["targets"]
+    # Coach limits the suggested session, never the full daily list.
     if (
         row
         and not refresh
+        and row.data.get("syllabus") == 1
         and row.data["targets"] == targets
         and row.data.get("coach") == coach
     ):
@@ -199,10 +200,21 @@ def generate(s, day, settings, refresh=False, *, coach=None, reset=False):
             for item in entries(old.data, k):
                 seen[item["uid"]] = (old.day, item.get("review", {}))
     banks = defaultdict(dict)
-    for k, item in pool(s, day):
+    for k, item in syllabus(s.info["track"]):
         uid = identity(k, item["text"])
         banks[k].setdefault(uid, dict(**item, uid=uid))
-    data = {"targets": targets}
+    # Theme lessons can prioritize a matching syllabus item, never introduce
+    # ungraded entries into the daily queue.
+    lesson = s.scalar(select(Lesson).filter_by(profile=profile, day=day))
+    if lesson:
+        front = defaultdict(dict)
+        for k, item in content(lesson.body, lesson.body["topic"]):
+            uid = identity(k, item["text"])
+            if uid in banks[k]:
+                front[k][uid] = banks[k][uid]
+        for k in KINDS:
+            banks[k] = {**front[k], **banks[k]}
+    data = {"targets": targets, "syllabus": 1}
     if coach:
         data["coach"] = coach
     if row and "reviewed" in row.data:
@@ -210,8 +222,8 @@ def generate(s, day, settings, refresh=False, *, coach=None, reset=False):
     for k in KINDS:
         prior = row.data[k] if row else []
         keep = [x for x in prior if x.get("done")]
-        if not refresh:
-            keep.extend(x for x in prior if not x.get("done"))
+        if not refresh and row and row.data.get("syllabus") == 1:
+            keep.extend(x for x in prior if not x.get("done") and x["uid"] in banks[k])
         kept = {x["uid"] for x in keep}
         kept.update(x["uid"] for x in data.get("reviewed", {}).get(k, []))
         candidates = [

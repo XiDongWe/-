@@ -54,7 +54,8 @@ def test_daily_coach_and_generation(client, monkeypatch):
 
     p = plan()
     assert p["coach"]["source"] == "ai" and calls[0]["goal"] == "提升口语"
-    assert p["targets"] == dict(words=3, grammar=1, sentences=3)
+    assert p["coach"]["targets"] == dict(words=3, grammar=1, sentences=3)
+    assert len(p["words"]) == p["targets"]["words"] == 20
     assert plan() == p and len(calls) == 1
     assert client.post("/api/auto", json={}).json()["generated"]
     assert calls[1]["配置"]["words"] == 3
@@ -88,7 +89,8 @@ def test_history_review_and_today_only(client, monkeypatch):
     p = plan()
     assert p["coach"]["focus"] == "grammar" and p["coach"]["reviews"] == 1
     assert p["coach"]["stats"]["completion"] == 4
-    assert len(p["words"]) < 20
+    assert p["coach"]["targets"]["words"] < 20
+    assert len(p["words"]) == 20
     first = grade(p, "words")
     short = plan(minutes=5, energy="轻松")
     assert short["coach"]["estimated"] <= 5
