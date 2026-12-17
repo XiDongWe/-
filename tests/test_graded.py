@@ -61,3 +61,26 @@ def test_exhaustion_never_borrows_items(client, monkeypatch):
     assert plan["targets"]["words"] == 20
     for k, x in limited:
         assert [v["text"] for v in plan[k]] == [x["text"]]
+
+
+def test_book_progress_is_scoped_and_counts_each_entry_once(client):
+    client.headers["X-Track"] = "ja-5"
+    url = "/api/daily/progress/words"
+    initial = client.get(url).json()
+    assert initial["learned"] == 0 and initial["total"] >= 40
+    assert len(set(initial["alternatives"])) >= 4
+    plan = client.post("/api/daily", json={}).json()
+    for rating in (2, 3):
+        assert client.post(
+            "/api/daily/rate",
+            json=dict(
+                kind="words",
+                day=plan["day"],
+                rating=rating,
+                uid=plan["words"][0]["uid"],
+            ),
+        ).is_success
+    assert client.get(url).json()["learned"] == 1
+    assert client.get("/api/daily/progress/grammar").json()["learned"] == 0
+    client.headers["X-Track"] = "ja-4"
+    assert client.get(url).json()["learned"] == 0

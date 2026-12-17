@@ -811,7 +811,11 @@ const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟
           "
           @record="record"
         />
-        <div v-else-if="page === 0" class="homegrid">
+        <div
+          v-else-if="page === 0"
+          class="homegrid"
+          :class="{ landing: dashboard }"
+        >
           <div v-if="dashboard" class="intro">
             <p class="course-meta">
               {{ currentTrack.title }}
@@ -1070,7 +1074,7 @@ const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟
           :initial="cardFilter"
         />
         <div v-else-if="isLibrary">
-          <div class="flex gap-2 mb-4" v-if="page <= 4">
+          <div class="flex gap-2 mb-4" v-if="page <= 4 && (mobile || archive)">
             <button
               :class="archive ? 'soft' : 'primary'"
               @click="archive = false"
@@ -1083,7 +1087,7 @@ const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟
               课程归档
             </button>
           </div>
-          <button v-if="page === 2" class="soft mb-4" @click="go(10)">
+          <button v-if="mobile && page === 2" class="soft mb-4" @click="go(10)">
             <Layers />分级词卡与导入
           </button>
           <button
@@ -1095,7 +1099,9 @@ const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟
           </button>
           <Daily
             v-if="page <= 4 && !archive"
-            :key="page"
+            :key="page + String(dueStart)"
+            @track="picking = true"
+            @archive="archive = true"
             :section="page"
             :start-review="dueStart"
             @search="dictionary?.open($event)"
@@ -1434,3 +1440,35 @@ const time = (t: number) => (t < 60 ? t + " 秒" : Math.floor(t / 60) + " 分钟
     </button>
   </div>
 </template>
+
+<style scoped>
+@media (min-width: 826px) {
+  .homegrid.landing {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .landing .rail {
+    display: grid;
+    grid-template-columns: 1.2fr 1fr;
+    align-items: start;
+  }
+  .landing .rail:has(#daily-coach:empty) {
+    grid-template-columns: 1fr;
+  }
+  .landing .rail > [role="status"] {
+    grid-column: 1/-1;
+  }
+  .landing .supplemental-links {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .landing .supplemental-links h2 {
+    grid-column: 1/-1;
+  }
+  .landing .supplemental-links button {
+    margin-top: 0;
+    padding: 12px 0;
+    gap: 4px;
+  }
+}
+</style>

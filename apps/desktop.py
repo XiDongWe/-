@@ -136,9 +136,9 @@ def launch():
                         for _ in range(100):
                             if (
                                 window.evaluate_js(
-                                    "document.querySelectorAll('.dashboard .unit').length"
+                                    "document.querySelectorAll('.dashboard .tiles button').length"
                                 )
-                                == 20
+                                == 3
                             ):
                                 Path(os.environ["HARU_TEST_RESULT"]).write_text("OK")
                                 break

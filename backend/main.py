@@ -292,6 +292,27 @@ def browse(kind: Literal["words", "grammar", "sentences"], s=Depends(session)):
     return list(result.values())
 
 
+@app.get("/api/daily/progress/{kind}")
+def daily_progress(kind: Literal["words", "grammar", "sentences"], s=Depends(session)):
+    """Count distinct rated entries in the current syllabus, including reviews."""
+    ids = {
+        daily.identity(k, x["text"])
+        for k, x in daily.syllabus(s.info["track"])
+        if k == kind
+    }
+    learned = {
+        x["uid"]
+        for row in s.scalars(select(daily.Daily).filter_by(profile=s.info["profile"]))
+        for x in daily.entries(row.data, kind)
+        if x.get("done") and x["uid"] in ids
+    }
+    # Supply same-level alternatives even for a one-item study plan.
+    alternatives = [
+        item["meaning"] for k, item in daily.syllabus(s.info["track"]) if k == kind
+    ][:12]
+    return {"total": len(ids), "learned": len(learned), "alternatives": alternatives}
+
+
 @app.get("/api/daily/due")
 def daily_due(s=Depends(session)):
     return daily.due(s, today())

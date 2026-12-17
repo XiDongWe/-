@@ -16,6 +16,14 @@ import { currentTrack } from "./tracks";
 import { schedule, when, type Review } from "./memory";
 import { openGuide } from "./hangul";
 import RubyText from "./RubyText.vue";
+import StudyHub from "./StudyHub.vue";
+import StudyCard from "./StudyCard.vue";
+import {
+  ArrowLeft,
+  Languages,
+  BookOpenText,
+  MessageSquareText,
+} from "lucide-vue-next";
 import Recorder from "./Recorder.vue";
 const p = defineProps<{
   compact?: boolean;
@@ -29,6 +37,8 @@ const emit = defineEmits<{
   open: [number];
   review: [number];
   search: [string];
+  track: [];
+  archive: [];
 }>();
 const kinds = ["words", "grammar", "sentences"] as const;
 type Kind = (typeof kinds)[number];
@@ -89,22 +99,57 @@ async function updateDue() {
 const s = useStudy();
 const names = ["单词", "语法", "句子"],
   ratings = ["不认识", "模糊", "认识", "熟练"];
-const tab = ref(0);
 const desktop = !window.HaruDevice;
-const kind = computed(() => kinds[p.home ? tab.value : (p.section || 2) - 2]);
+const index = computed(() => (p.section || 2) - 2);
+const kind = computed(() => kinds[index.value]);
+const screen = ref(!desktop ? "list" : p.startReview ? "review" : "hub");
+const inSection = computed(() => desktop && !!p.section);
+const progress = ref<{
+  total: number;
+  learned: number;
+  alternatives: string[];
+}>();
+const freeIndex = ref(0);
+const free = computed(() => ["listen", "read"].includes(screen.value));
+const isCard = computed(
+  () =>
+    inSection.value &&
+    ["learn", "review", "listen", "read"].includes(screen.value),
+);
+const countAtStart = ref(0);
 function choose(i: number, review = false) {
-  if (!p.home) {
-    emit("open", i + 2);
-    return;
+  if (review) emit("review", i + 2);
+  else emit("open", i + 2);
+}
+async function stats() {
+  if (!inSection.value) return;
+  try {
+    progress.value = await api("daily/progress/" + kind.value);
+  } catch {
+    progress.value = undefined;
   }
-  if (saving.value || bankLoading.value) return;
+}
+async function navigate(action: string) {
+  if (saving.value) return;
   stop();
-  bank.value = [];
-  date.value = query.value = selected.value = "";
-  weak.value = dictating.value = reveal.value = false;
-  assignedOnly.value = reviewing.value = review;
+  if (action === "adjust") return adjust();
+  if (action === "track") return emit("track");
+  if (action === "back") return emit("open", 0);
+  if (action === "history") return emit("open", 7);
+  if (action === "cards") return emit("open", 10);
+  if (action === "dictionary") return emit("search", "");
+  if (action === "archive") return emit("archive");
+  selected.value = date.value = query.value = "";
+  weak.value = assignedOnly.value = dictating.value = reveal.value = false;
   picked.value = [];
-  tab.value = i;
+  reviewing.value = action === "review";
+  freeIndex.value = 0;
+  countAtStart.value = due.value[kind.value].length;
+  lastChoices = { uid: "", values: [] };
+  screen.value = action;
+  if (action === "hub") void stats();
+  await nextTick();
+  window.scrollTo(0, 0);
 }
 async function focusItem(x: Item, listen = false) {
   stop();
@@ -251,10 +296,64 @@ watch([date, query], () => {
 });
 const current = computed(
   () =>
+    (free.value ? rows.value[freeIndex.value] : undefined) ||
     rows.value.find((x) => x.uid === selected.value) ||
     (!date.value && rows.value.find((x) => !x.done)) ||
     rows.value[0],
 );
+const cardTotal = computed(() =>
+  reviewing.value
+    ? Math.max(countAtStart.value, rows.value.length)
+    : rows.value.length,
+);
+const cardPosition = computed(() =>
+  free.value
+    ? freeIndex.value + 1
+    : reviewing.value
+      ? cardTotal.value - rows.value.length + 1
+      : done(rows.value) + 1,
+);
+const finished = computed(
+  () =>
+    !current.value ||
+    (!free.value && !reviewing.value && rows.value.every((x) => x.done)),
+);
+function nextFree() {
+  if (freeIndex.value + 1 >= rows.value.length) void navigate("hub");
+  else {
+    freeIndex.value++;
+    window.scrollTo(0, 0);
+  }
+}
+function shuffle<T>(items: T[]) {
+  for (let i = items.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [items[i], items[j]] = [items[j], items[i]];
+  }
+  return items;
+}
+let lastChoices: { uid: string; values: string[] } = { uid: "", values: [] };
+const options = computed(() => {
+  const item = current.value;
+  if (!item || !isCard.value) return [];
+  if (lastChoices.uid === item.uid && lastChoices.values.length)
+    return lastChoices.values;
+  const candidates = new Set<string>();
+  for (const x of [...rows.value, ...(plan.value?.[kind.value] || [])]) {
+    if (x.text !== item.text && x.meaning && x.meaning !== item.meaning)
+      candidates.add(x.meaning);
+  }
+  if (candidates.size < 3) {
+    for (const v of progress.value?.alternatives || [])
+      if (v !== item.meaning) candidates.add(v);
+  }
+  if (candidates.size < 3) return [];
+  lastChoices = {
+    uid: item.uid,
+    values: shuffle([item.meaning, ...shuffle([...candidates]).slice(0, 3)]),
+  };
+  return lastChoices.values;
+});
 const thinking = ref(false),
   note = ref(""),
   noteId = ref("");
@@ -319,7 +418,10 @@ async function load() {
     if (!alive || id !== loadId) return;
     plan.value = result;
     await updateDue();
-    if (!p.compact)
+    if (p.startReview && !countAtStart.value)
+      countAtStart.value = reviewList.value.length;
+    if (inSection.value) await stats();
+    if (!p.compact && !p.home)
       pastDays.value = (await api("daily/history")).filter(
         (d: Plan) => d.day !== result.day,
       );
@@ -418,7 +520,11 @@ async function rate(n: number) {
     due.value[k] = due.value[k].filter((x) => x.uid !== c.uid);
     picked.value = picked.value.filter((uid) => uid !== c.uid);
     reveal.value = false;
-    if (next) await focusItem(next);
+    if (isCard.value) {
+      selected.value = next?.uid || "";
+      window.scrollTo(0, 0);
+    } else if (next) await focusItem(next);
+
     warn("下次复习 · " + when(item.review.interval) + "后");
   } catch (e: any) {
     warn(e.message);
@@ -449,8 +555,18 @@ onUnmounted(() => {
 });
 </script>
 <template>
-  <section class="panel dailyset" :class="{ mini: compact, dashboard: home }">
-    <div class="between">
+  <section
+    class="dailyset"
+    :class="{
+      panel: !inSection || screen === 'list',
+      mini: compact,
+      dashboard: home,
+    }"
+  >
+    <div class="between" v-if="!inSection || screen === 'list'">
+      <button v-if="inSection" class="quiet" @click="navigate('hub')">
+        <ArrowLeft />返回{{ names[index] }}计划
+      </button>
       <h2>
         {{
           history
@@ -568,11 +684,16 @@ onUnmounted(() => {
         <button
           v-for="(k, i) in kinds"
           :aria-label="'今日' + names[i]"
-          :aria-pressed="home ? tab === i : undefined"
           :disabled="saving || bankLoading"
           @click="choose(i)"
         >
-          {{ names[i] }}
+          <span class="tile-title"
+            ><component
+              v-if="home"
+              :is="[Languages, BookOpenText, MessageSquareText][i]" />{{
+              names[i]
+            }}<ChevronRight v-if="home"
+          /></span>
           <b class="due" v-if="due[k].length">待复习 {{ due[k].length }}</b>
           <strong
             >{{ done(plan[k]) }}<small> / {{ plan[k].length }}</small></strong
@@ -601,7 +722,45 @@ onUnmounted(() => {
           >
         </div>
       </template>
-      <template v-else-if="active && !compact">
+      <StudyHub
+        v-else-if="inSection && screen === 'hub'"
+        :index="index"
+        :progress="progress"
+        :total="plan[kind].length"
+        :target="plan.targets[kind]"
+        :finished="done(plan[kind])"
+        :due="due[kind].length"
+        :busy="saving"
+        @run="navigate"
+      />
+      <template v-else-if="isCard">
+        <div v-if="finished" class="panel finished">
+          <Check />
+          <h2>{{ reviewing ? "本轮复习完成" : "今日学习完成" }}</h2>
+          <button class="primary" @click="navigate('hub')">
+            返回{{ names[index] }}计划
+          </button>
+        </div>
+        <StudyCard
+          v-else-if="current"
+          :key="current.uid"
+          :mode="screen"
+          :item="current"
+          :options="options"
+          :index="index"
+          :count="cardTotal"
+          :position="cardPosition"
+          :busy="saving"
+          :note="noteId === current.uid ? note : ''"
+          :thinking="thinking"
+          @next="nextFree"
+          @rate="rate"
+          @back="navigate('hub')"
+          @search="emit('search', current.text)"
+          @explain="explain"
+        />
+      </template>
+      <template v-else-if="active && !compact && !home">
         <small
           v-if="
             desktop &&
@@ -943,6 +1102,38 @@ onUnmounted(() => {
 .studybox > .between small {
   flex: 1 1 175px;
 }
+.tile-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.tile-title svg:last-child {
+  margin-left: auto;
+  width: 16px;
+}
+.dashboard .tiles button {
+  min-width: 0;
+}
+.dashboard .tiles .due {
+  display: block;
+  margin-top: 7px;
+}
+.finished {
+  display: grid;
+  place-items: center;
+  gap: 18px;
+  padding: 60px;
+}
+.finished > svg {
+  color: var(--blue);
+  width: 55px;
+  height: 55px;
+}
+@media (max-width: 540px) {
+  .tile-title svg {
+    display: none;
+  }
+}
 .dashboard .tiles {
   gap: 12px;
 }
@@ -952,7 +1143,7 @@ onUnmounted(() => {
   font-weight: 600;
   text-align: left;
 }
-.dashboard .tiles button[aria-pressed="true"] {
+.dashboard .tiles button:hover {
   border-color: var(--blue);
   background: var(--tint);
   color: var(--blue);
@@ -978,18 +1169,18 @@ onUnmounted(() => {
 }
 @media (max-width: 600px) {
   .studybox > .between {
-  flex-wrap: wrap;
-  gap: 10px;
-}
-.studybox > .between .tools {
-  flex-shrink: 0;
-  gap: 6px;
-  max-width: 100%;
-}
-.studybox > .between small {
-  flex: 1 1 175px;
-}
-.dashboard .tiles {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .studybox > .between .tools {
+    flex-shrink: 0;
+    gap: 6px;
+    max-width: 100%;
+  }
+  .studybox > .between small {
+    flex: 1 1 175px;
+  }
+  .dashboard .tiles {
     gap: 6px;
   }
   .dashboard .tiles button {
